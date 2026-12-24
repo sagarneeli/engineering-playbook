@@ -2,3 +2,6 @@ site/
 _originals/
 __pycache__/
 .DS_Store
+.claude/
+.remember/
+.playwright-mcp/
