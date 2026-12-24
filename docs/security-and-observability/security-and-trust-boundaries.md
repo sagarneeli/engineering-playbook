@@ -191,3 +191,111 @@ def refund(session, order_id, amount):
     1. Filter by the caller's permissions at retrieval. A prompt cannot guarantee withholding data already in context.
     2. Check-then-act race. Lock the row or enforce with a constraint and use idempotency keys. Per-call limits alone do not bound the sum.
     3. Closed for money, data and irreversible actions; degraded read-only answers can continue. Failing open hands attackers a load-based bypass.
+
+## Hands-on lab
+
+**Goal:** Exploit and fix an IDOR, compare TOTP with stored codes, and enforce a guardrail at the action.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 40 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" were also run (Docker 28 where used; their output is not pasted here).
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/security-and-trust-boundaries.py`. Read it before running and predict the output.
+
+```python
+--8<-- "security-and-trust-boundaries.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**IDOR.** Alice changes the ID and reads Bob's record.
+
+```bash
+python3 labs/security-and-trust-boundaries.py idor broken
+```
+
+```text
+alice reads 101: alice salary
+alice reads 102: bob salary
+```
+
+#### Experiment 2
+
+**Object-level check.** The server checks ownership on every read.
+
+```bash
+python3 labs/security-and-trust-boundaries.py idor fixed
+```
+
+```text
+alice reads 101: alice salary
+alice reads 102: 404 not found
+```
+
+#### Experiment 3
+
+**OTP expiry.** TOTP expires by maths; a stored code expires by a timestamp and a used flag.
+
+```bash
+python3 labs/security-and-trust-boundaries.py otp
+```
+
+```text
+RFC 6238 test time 59 -> 287082 (expected 287082)
+checked  0s later with +/-1 step window: True
+checked 30s later with +/-1 step window: True
+checked 90s later with +/-1 step window: False
+stored code, use #1: True
+stored code, use #2: False
+```
+
+#### Experiment 4
+
+**Guardrail only in the prompt.** The injected request goes through.
+
+```bash
+python3 labs/security-and-trust-boundaries.py guard prompt
+```
+
+```text
+prompt -> refunded 5000
+```
+
+#### Experiment 5
+
+**Guardrail at the action.** Code refuses it, whatever the model says.
+
+```bash
+python3 labs/security-and-trust-boundaries.py guard code
+```
+
+```text
+code -> blocked: needs human approval
+```
+
+### 3. Change it yourself
+
+- Add an attempt limit so a 6-digit code cannot be brute forced.
+- Make TOTP reject a code that was already accepted.
+- Add a second tool, `delete_account`, that is never allowed without approval.
+
+### 4. Explain it back
+
+1. Why return 404 rather than 403 here?
+2. Why are unguessable IDs not authorization?
+3. Where should an agent's permission check live?
+
+### Try it on real tools (optional)
+
+For the Alpine SSH report, do not test other people's hosts. Check your own images instead (any Alpine-based image works):
+
+```bash
+docker run --rm redis:7-alpine sh -c "cat /etc/alpine-release; grep '^root:' /etc/shadow"
+```
+
+An empty second field in the shadow line means no password is set. Compare your result with the official Alpine advisory.

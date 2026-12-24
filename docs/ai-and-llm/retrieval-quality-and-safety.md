@@ -142,3 +142,106 @@ hits = index.search(vec, k=5, filter={"tenant_id": session.tenant, "owner_id": s
     1. Ranking and generation: check NDCG and position, noise among the 20, then answer faithfulness. Raising recall further is not the bottleneck.
     2. Measure on your questions: accuracy, cost per query, latency and permission filtering. A 1M-token prompt also needs per-user filtering.
     3. ACL metadata or a cached answer is stale. Check permissions at query time or propagate revocations, and invalidate caches and history.
+
+## Hands-on lab
+
+**Goal:** Compute retrieval metrics, filter by permission before ranking, and test whether extra context hurts.
+
+**Needs:** Python 3.10+. The model experiments also need [Ollama](https://ollama.com) running with `ollama pull qwen2.5:3b` (about 1.9 GB). **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). 
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/retrieval-quality-and-safety.py`. Read it before running and predict the output.
+
+```python
+--8<-- "retrieval-quality-and-safety.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Both relevant documents on top.**
+
+```bash
+python3 labs/retrieval-quality-and-safety.py metrics d1,d4,d2,d3
+```
+
+```text
+d1,d4,d2,d3: recall@3=1.00 precision@3=0.67 MRR=1.00 NDCG@3=1.00
+```
+
+#### Experiment 2
+
+**Same documents, worse order.** Which metrics notice?
+
+```bash
+python3 labs/retrieval-quality-and-safety.py metrics d2,d3,d1,d4
+```
+
+```text
+d2,d3,d1,d4: recall@3=0.50 precision@3=0.33 MRR=0.33 NDCG@3=0.31
+```
+
+#### Experiment 3
+
+**Filter after ranking.** The user gets nothing although a permitted document exists.
+
+```bash
+python3 labs/retrieval-quality-and-safety.py acl postfilter
+```
+
+```text
+postfilter: eng user gets nothing
+```
+
+#### Experiment 4
+
+**Filter before ranking.**
+
+```bash
+python3 labs/retrieval-quality-and-safety.py acl prefilter
+```
+
+```text
+prefilter: eng user gets ['salary bands public']
+```
+
+#### Experiment 5
+
+**Little context.**
+
+```bash
+python3 labs/retrieval-quality-and-safety.py haystack 5
+```
+
+```text
+5 distractors, 150 prompt tokens: 7391  (correct: 7391)
+```
+
+#### Experiment 6
+
+**Much more context.** A small local model may or may not still find it; record what yours does and how long it takes.
+
+```bash
+python3 labs/retrieval-quality-and-safety.py haystack 400
+```
+
+```text
+400 distractors, 8640 prompt tokens: 7391  (correct: 7391)
+```
+
+### 3. Change it yourself
+
+- Add a third relevant document and recompute recall@3.
+- Try `haystack` at 50, 200, 800 and move the key line to the start.
+- Add a tenant ID to the ACL filter.
+
+### 4. Explain it back
+
+1. Which metric fits a single-answer lookup, and which a research task?
+2. Why is post-filtering also a leak risk through counts and timing?
+3. Why is a longer context not automatically better?

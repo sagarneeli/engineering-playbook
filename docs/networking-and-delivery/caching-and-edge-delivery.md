@@ -110,3 +110,118 @@ vllm serve <model> --enable-prefix-caching    # then watch prefix cache hit metr
     1. Push weights ahead of rollout (regional object store, node-local cache, preload job) and gate the rollout on presence. A bigger network only shortens a pull that should not be on the critical path.
     2. Something variable moved into the start of the prompt, so prefixes no longer match. Move variable content to the end. Adding replicas does not restore reuse.
     3. The cache key lacked tenant scope. Partition by tenant, model and prompt version, and add an isolation test. Raising the similarity threshold does not fix isolation.
+
+## Hands-on lab
+
+**Goal:** See pull caching, a stampede, request coalescing, push pre-warming and a too-loose semantic cache.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" were also run (Docker 28 where used; their output is not pasted here).
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/caching-and-edge-delivery.py`. Read it before running and predict the output.
+
+```python
+--8<-- "caching-and-edge-delivery.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Stampede.** 100 requests miss together.
+
+```bash
+python3 labs/caching-and-edge-delivery.py naive
+```
+
+```text
+naive: 100 requests, origin calls=100, wall=0.2s
+```
+
+#### Experiment 2
+
+**Request coalescing.** One request fills the cache, the rest wait.
+
+```bash
+python3 labs/caching-and-edge-delivery.py coalesce
+```
+
+```text
+coalesce: 100 requests, origin calls=1, wall=0.2s
+```
+
+#### Experiment 3
+
+**Push (pre-warm).** Content is at the edge before demand. The one origin call is the push itself.
+
+```bash
+python3 labs/caching-and-edge-delivery.py push
+```
+
+```text
+push: 100 requests, origin calls=1, wall=0.0s
+```
+
+#### Experiment 4
+
+**Semantic cache, loose.** Word overlap stands in for embeddings. Note which wrong question gets a hit.
+
+```bash
+python3 labs/caching-and-edge-delivery.py semantic 0.7
+```
+
+```text
+1.00 HIT  how do i delete my account
+0.71 HIT  how can i delete my account
+0.71 HIT  how do i delete my invoice
+```
+
+#### Experiment 5
+
+**Strict.** No wrong hits, but a valid paraphrase now misses.
+
+```bash
+python3 labs/caching-and-edge-delivery.py semantic 0.9
+```
+
+```text
+1.00 HIT  how do i delete my account
+0.71 MISS how can i delete my account
+0.71 MISS how do i delete my invoice
+```
+
+### 3. Change it yourself
+
+- Add a TTL and make entries expire while requests arrive.
+- Add stale-while-revalidate: serve the old value while one thread refreshes.
+- Put a tenant ID in the cache key and show why it matters.
+
+### 4. Explain it back
+
+1. When is push worth its cost over pull?
+2. Why is a cache faster than a database that already has the page in RAM?
+3. Can any threshold make a semantic cache fully safe?
+
+### Try it on real tools (optional)
+
+Needs Docker. nginx in front of an origin, with coalescing (`proxy_cache_lock`) on:
+
+```bash
+mkdir -p /tmp/cdn && cd /tmp/cdn
+cat > default.conf <<'EOF'
+proxy_cache_path /tmp/cache keys_zone=z:1m;
+server { listen 8080;
+  location / { proxy_pass http://host.docker.internal:9000; proxy_cache z;
+    proxy_cache_valid 200 10s; proxy_cache_lock on; add_header X-Cache $upstream_cache_status; } }
+EOF
+python3 -m http.server 9000 --bind 127.0.0.1 > origin.log 2>&1 &
+docker run -d --name lab-edge -p 127.0.0.1:18080:8080 -v "$PWD/default.conf:/etc/nginx/conf.d/default.conf:ro" nginxinc/nginx-unprivileged:stable-alpine-slim
+sleep 2
+curl -sI localhost:18080/ | grep X-Cache
+curl -sI localhost:18080/ | grep X-Cache
+docker rm -fv lab-edge; kill $!
+```

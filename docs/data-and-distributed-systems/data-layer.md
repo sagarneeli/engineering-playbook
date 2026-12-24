@@ -155,3 +155,102 @@ recovery_target_time = '2026-12-24 10:59:00-05'
     1. EXPLAIN with buffers, then a composite index (tenant_id, name). A single-column index scans other tenants' rows.
     2. More keys than designed for. Rebuild larger (or use a scalable filter). Adding hashes to a full array makes it worse.
     3. Stop further damage, restore to a new server, replay to just before the delete, restore parents then children, reconcile later changes. Restoring in place loses three hours of writes.
+
+## Hands-on lab
+
+**Goal:** See an index change a query plan, measure Bloom filter false positives, and undo a bad DELETE by replaying a log.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" were also run (Docker 28 where used; their output is not pasted here).
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/data-layer.py`. Read it before running and predict the output.
+
+```python
+--8<-- "data-layer.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**B+ tree index.** Same query before and after adding an index. Watch the plan go from SCAN to SEARCH. Your timings will differ.
+
+```bash
+python3 labs/data-layer.py index
+```
+
+```text
+no index     9.533 ms   plan: SCAN orders
+indexed      0.002 ms   plan: SEARCH orders USING INDEX i_email (email=?)
+```
+
+#### Experiment 2
+
+**Bloom filter, small.** 4 bits per item.
+
+```bash
+python3 labs/data-layer.py bloom 4
+```
+
+```text
+4 bits/item: false negatives=0  false positives=26.06%
+```
+
+#### Experiment 3
+
+**Bloom filter, larger.** More memory, fewer false positives, still zero false negatives.
+
+```bash
+python3 labs/data-layer.py bloom 10
+```
+
+```text
+10 bits/item: false negatives=0  false positives=0.81%
+```
+
+#### Experiment 4
+
+**Point-in-time recovery.** Backup alone loses new rows, full replay repeats the DELETE, stopping just before it is right. Note that the row written after the mistake (erin) is not in the recovered state.
+
+```bash
+python3 labs/data-layer.py pitr
+```
+
+```text
+backup only     : {1: 'alice', 2: 'bob'}
+replay to t=30  : {1: 'alice', 2: 'bob', 3: 'carol', 4: 'dan'}
+replay to latest: {5: 'erin'}
+```
+
+### 3. Change it yourself
+
+- In `index()`, query `where lower(email)=...`. Does the index still get used? Why not?
+- Pass `hashes` as 1, then 20, in `bloom`. Find where false positives are lowest and compare with the formula k = (m/n) ln 2.
+- In `pitr`, write code that also recovers `erin` without bringing back the delete.
+
+### 4. Explain it back
+
+1. Why does a full scan get slower with table size while the index lookup barely does?
+2. Why can a Bloom filter never give a false negative?
+3. What limits how close to the bad DELETE you can restore?
+
+### Try it on real tools (optional)
+
+Needs Docker.
+
+```bash
+docker run -d --name lab-pg -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+until docker exec lab-pg pg_isready -h 127.0.0.1 -q; do sleep 1; done
+docker exec -i lab-pg psql -U postgres <<'SQL'
+create table o as select g id, 'u'||g||'@x.io' email from generate_series(1,1000000) g;
+analyze o;
+explain (analyze, buffers) select * from o where email='u999999@x.io';
+create index on o(email);
+explain (analyze, buffers) select * from o where email='u999999@x.io';
+SQL
+docker rm -fv lab-pg
+```

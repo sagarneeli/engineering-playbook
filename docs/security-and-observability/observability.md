@@ -99,3 +99,77 @@ bpftrace -e 'tracepoint:syscalls:sys_enter_execve { printf("%s %s\n", comm, str(
     1. Put traceparent in message headers and extract it in the worker.
     2. Head sampling drops rare slow requests. Use tail sampling or keep all slow and error traces.
     3. eBPF connect and exec hooks (Falco or Cilium) plus default-deny egress. Detection alone does not stop the connection.
+
+## Hands-on lab
+
+**Goal:** Build a tracer by hand, break a trace by dropping one header, and find the slow span.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" have **not** been run.
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/observability.py`. Read it before running and predict the output.
+
+```python
+--8<-- "observability.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Healthy trace.** One ID, a tree. Find the span that owns most of the time.
+
+```bash
+python3 labs/observability.py 
+```
+
+```text
+trace 9a6273
+  gateway      252 ms
+    auth          11 ms
+    retriever    150 ms
+      vectordb     125 ms
+    llm           85 ms
+```
+
+#### Experiment 2
+
+**Dropped header.** The retriever does not receive the context, so it starts a second trace.
+
+```bash
+python3 labs/observability.py retriever
+```
+
+```text
+trace 5031c5
+  gateway      247 ms
+    auth          10 ms
+    llm           82 ms
+trace c6ccf3
+  retriever    149 ms
+    vectordb     125 ms
+```
+
+### 3. Change it yourself
+
+- Call `auth` and `retriever` in parallel with threads. How does the total change?
+- Print each span's self time (its own time minus its children).
+- Keep only traces slower than 200 ms (tail sampling).
+
+### 4. Explain it back
+
+1. Which header does W3C Trace Context use?
+2. Why does a queue between services often break traces?
+3. eBPF sees requests without code changes. What can it not know about your application?
+
+### Try it on real tools (optional)
+
+eBPF needs a Linux kernel, so on a Mac run it inside a Linux VM or a privileged container, which may not work on every Docker setup:
+
+```bash
+docker run --rm -it --privileged --pid=host ubuntu:24.04 bash -c "apt-get update && apt-get install -y bpftrace && bpftrace -e 'tracepoint:syscalls:sys_enter_openat { @[comm] = count(); } interval:s:5 { exit(); }'"
+```

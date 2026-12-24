@@ -2,6 +2,8 @@
 
 Study notes on infrastructure, distributed systems and applied AI, written for senior engineers. Each concept covers internals, how it shows up in AI systems, a diagram, a config or command, and trade-offs, followed by a quiz.
 
+Each page ends with a **hands-on lab**: a small script in `labs/` with experiments to run, the output to expect, things to change, and optional steps with real tools.
+
 ## Topics
 
 ### AI and LLM Systems
@@ -51,4 +53,4 @@ Study notes on infrastructure, distributed systems and applied AI, written for s
 
 The concepts are prompted by [KodeKloud's YouTube Shorts](https://www.youtube.com/@KodeKloud/shorts), and each one links its source video. This is an unofficial study resource, not affiliated with or endorsed by KodeKloud.
 
-In each concept, **Source Claims** summarises what the video says and has not been independently verified. Everything else is elaboration written with AI assistance. Commands and configs have not been run, so check them against current documentation before using them.
+In each concept, **Source Claims** summarises what the video says and has not been independently verified. Everything else is elaboration written with AI assistance. Commands and configs inside the concept sections have not been run, so check them against current documentation before using them. Each lab states what was tested.

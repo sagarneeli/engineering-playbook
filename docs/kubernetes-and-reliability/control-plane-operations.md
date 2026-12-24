@@ -140,3 +140,117 @@ crictl ps                              # on the node, when it is not
     1. An unsatisfiable PDB, or replacements stuck Pending for lack of capacity. Forcing deletion bypasses the protection.
     2. No quorum, so no writes; running pods continue. Recover members or restore from snapshot per the etcd procedure.
     3. Existing pods and routing; no scaling or new scheduling. Shed load at the gateway.
+
+## Hands-on lab
+
+**Goal:** Write a tiny control loop, take the API server away, lose etcd quorum, and drain nodes under a disruption budget.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" have **not** been run.
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/control-plane-operations.py`. Read it before running and predict the output.
+
+```python
+--8<-- "control-plane-operations.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**API server down.** Running pods keep running; a dead one is not replaced until it returns.
+
+```bash
+python3 labs/control-plane-operations.py outage
+```
+
+```text
+ok          api_up=True  running=['p1', 'p2', 'p3']
+api down    api_up=False running=['p1', 'p2', 'p3']
+pod dies    api_up=False running=['p1', 'p3']
+still down  api_up=False running=['p1', 'p3']
+api back    api_up=True  running=['p1', 'p3', 'p4']
+```
+
+#### Experiment 2
+
+**Three members, one lost.**
+
+```bash
+python3 labs/control-plane-operations.py quorum 3 1
+```
+
+```text
+3 members, 1 failed: need 2, have 2 -> writes OK
+```
+
+#### Experiment 3
+
+**Four members, two lost.** The fourth bought nothing.
+
+```bash
+python3 labs/control-plane-operations.py quorum 4 2
+```
+
+```text
+4 members, 2 failed: need 3, have 2 -> NO WRITES
+```
+
+#### Experiment 4
+
+**Drain with a budget that leaves room.**
+
+```bash
+python3 labs/control-plane-operations.py drain 6 3 4
+```
+
+```text
+n0: evict 2, ok
+n1: evict 2, ok
+n2: evict 2, ok
+```
+
+#### Experiment 5
+
+**Budget equal to replica count.** The upgrade cannot finish.
+
+```bash
+python3 labs/control-plane-operations.py drain 3 3 3
+```
+
+```text
+n0: evict 0 of 1, then wait for replacements (BLOCKED forever)
+n1: evict 0 of 1, then wait for replacements (BLOCKED forever)
+n2: evict 0 of 1, then wait for replacements (BLOCKED forever)
+```
+
+### 3. Change it yourself
+
+- Add endpoint updates to `outage`: traffic keeps going to the dead pod. Show the error rate.
+- Compute how many failures 5 and 7 members tolerate.
+- Make `drain` reschedule evicted pods onto other nodes with a capacity limit.
+
+### 4. Explain it back
+
+1. Why are odd member counts used?
+2. What does an etcd snapshot not contain?
+3. What keeps serving traffic during a control plane outage, and what goes stale?
+
+### Try it on real tools (optional)
+
+Needs Docker, `kubectl` and kind (`brew install kind`). Uses about 2 GB of RAM.
+
+```bash
+kind create cluster --name lab
+kubectl create deploy web --image=nginx --replicas=3
+kubectl rollout status deploy/web
+kubectl -n kube-system exec etcd-lab-control-plane -- etcdctl --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key get /registry/deployments/default/web --keys-only
+docker exec lab-control-plane mv /etc/kubernetes/manifests/kube-apiserver.yaml /tmp/   # API server stops
+docker exec lab-control-plane crictl ps | grep nginx                                  # pods still run
+docker exec lab-control-plane mv /tmp/kube-apiserver.yaml /etc/kubernetes/manifests/
+kind delete cluster --name lab
+```

@@ -96,3 +96,127 @@ triggers:
     1. Use Kafka (or any durable log) as the system of record for chunk events: reset a new consumer group to offset 0 and re-embed, writing to a **new index** (versioned by embedding model ID) while the old one serves; cut over after a retrieval eval. Because origin documents are partly gone, retained or compacted events (or the raw store) are the only source, which is why a delete-on-ack queue fails. Throttle by GPU budget and track lag. Runner-up RabbitMQ has nothing left to replay after acks.
     2. Prefetch 50 lets one worker hoard messages, so a worker stuck on 90 s jobs holds 49 others that idle workers could run (head-of-line blocking at the consumer). Set prefetch to 1 (or tiny), split queues by expected cost class, and autoscale on queue age. Raising worker count doesn't help while messages sit in a busy worker's buffer.
     3. The consumer wasn't idempotent and no dedup or suppression key existed. Before the next replay: key each side effect on (order_id, template, version), record sends in a store the consumer checks, or replay in "dry-run" mode first. Kafka gave you the ability to replay, not the safety to do it.
+
+## Hands-on lab
+
+**Goal:** Implement a retained log and a delete-on-ack queue, ship a consumer bug into both, and try to recover.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" have **not** been run.
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/messaging-and-event-backbones.py`. Read it before running and predict the output.
+
+```python
+--8<-- "messaging-and-event-backbones.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Queue.** The bad emails go out and the messages are gone.
+
+```bash
+python3 labs/messaging-and-event-backbones.py queue
+```
+
+```text
+  EMAIL order-1 total=$0 (bug!)
+  EMAIL order-2 total=$0 (bug!)
+  EMAIL order-3 total=$0 (bug!)
+  EMAIL order-4 total=$0 (bug!)
+  EMAIL order-5 total=$0 (bug!)
+  EMAIL order-6 total=$0 (bug!)
+bug fixed. messages left to reprocess: 0
+```
+
+#### Experiment 2
+
+**Log.** Rewind one group and replay. The bad emails were still sent: replay does not undo side effects.
+
+```bash
+python3 labs/messaging-and-event-backbones.py log
+```
+
+```text
+  EMAIL order-1 total=$0 (bug!)
+  EMAIL order-2 total=$0 (bug!)
+  EMAIL order-3 total=$0 (bug!)
+  EMAIL order-4 total=$0 (bug!)
+  EMAIL order-5 total=$0 (bug!)
+  EMAIL order-6 total=$0 (bug!)
+bug fixed. rewinding only the email group
+  EMAIL order-1 total=$49
+  EMAIL order-2 total=$49
+  EMAIL order-3 total=$49
+  EMAIL order-4 total=$49
+  EMAIL order-5 total=$49
+  EMAIL order-6 total=$49
+offsets: {'email': 6, 'analytics': 6}
+```
+
+#### Experiment 3
+
+**Ordering.** One key always lands on one partition.
+
+```bash
+python3 labs/messaging-and-event-backbones.py partitions 3
+```
+
+```text
+cust-a -> partition 1
+cust-b -> partition 0
+cust-a -> partition 1
+cust-c -> partition 0
+cust-a -> partition 1
+cust-b -> partition 0
+```
+
+#### Experiment 4
+
+**Repartitioning.** Change the count and keys can move, which breaks ordering across the change.
+
+```bash
+python3 labs/messaging-and-event-backbones.py partitions 4
+```
+
+```text
+cust-a -> partition 3
+cust-b -> partition 1
+cust-a -> partition 3
+cust-c -> partition 3
+cust-a -> partition 3
+cust-b -> partition 1
+```
+
+### 3. Change it yourself
+
+- Make the email consumer idempotent: keep a set of `(order, template_version)` already sent.
+- Add a dead-letter queue: an event that raises three times moves aside.
+- Add retention to the log (keep the last 4) and replay again.
+
+### 4. Explain it back
+
+1. What does a log give you that a queue does not, and what does it cost?
+2. Why is replay dangerous without idempotency?
+3. When is a queue the better choice?
+
+### Try it on real tools (optional)
+
+Needs Docker. Kafka in one container:
+
+```bash
+docker run -d --name k apache/kafka:4.0.0
+sleep 15
+B="--bootstrap-server localhost:9092"; K=/opt/kafka/bin
+docker exec k $K/kafka-topics.sh $B --create --topic orders --partitions 3
+printf "o1\no2\no3\n" | docker exec -i k $K/kafka-console-producer.sh $B --topic orders
+docker exec k $K/kafka-console-consumer.sh $B --topic orders --group email --from-beginning --timeout-ms 8000
+docker exec k $K/kafka-consumer-groups.sh $B --group email --topic orders --reset-offsets --to-earliest --execute
+docker exec k $K/kafka-console-consumer.sh $B --topic orders --group email --timeout-ms 8000
+docker rm -f k
+```

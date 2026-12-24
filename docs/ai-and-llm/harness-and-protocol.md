@@ -144,3 +144,101 @@ flowchart LR
     1. Add independent verification in code (tests, checks) and make "done" depend on it. A second opinion from the same model is weaker.
     2. Tool search (extra turn, depends on descriptions) or load only task-relevant servers (needs routing). A bigger context window does not fix selection.
     3. Vet and pin servers, restrict egress and tool permissions, require approval for sends. Prompt warnings are not enough.
+
+## Hands-on lab
+
+**Goal:** Write an agent loop with a budget and verification, speak MCP-style JSON-RPC, and search tools instead of loading them all.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). 
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/harness-and-protocol.py`. Read it before running and predict the output.
+
+```python
+--8<-- "harness-and-protocol.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Loop with verification.** The test, not the model, decides when it is done.
+
+```bash
+python3 labs/harness-and-protocol.py harness 5
+```
+
+```text
+step 1: 'def add(a,b): return a-b' -> fail
+step 2: 'def add(a,b): return a*b' -> fail
+step 3: 'def add(a,b): return a+b' -> pass
+```
+
+#### Experiment 2
+
+**Budget too small.** It stops and escalates.
+
+```bash
+python3 labs/harness-and-protocol.py harness 2
+```
+
+```text
+step 1: 'def add(a,b): return a-b' -> fail
+step 2: 'def add(a,b): return a*b' -> fail
+budget exhausted: ask a human
+```
+
+#### Experiment 3
+
+**The wire format.** A simplified MCP exchange over stdio; the real protocol starts with an `initialize` handshake.
+
+```bash
+python3 labs/harness-and-protocol.py mcp
+```
+
+```text
+-> {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+<- {"jsonrpc": "2.0", "id": 1, "result": {"tools": [{"name": "get_pod", "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}}}]}}
+-> {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "get_pod", "arguments": {"name": "web-1"}}}
+<- {"jsonrpc": "2.0", "id": 2, "result": {"content": [{"type": "text", "text": "pod web-1 is Running"}]}}
+```
+
+#### Experiment 4
+
+**Tool search.** Only the matching schema enters context.
+
+```bash
+python3 labs/harness-and-protocol.py search delete pod
+```
+
+```text
+all 30 tools: about 652 tokens; search 'delete pod' returns ['delete_pod']: about 21 tokens
+```
+
+#### Experiment 5
+
+**Poor match.** The tool exists, but the wording does not find it.
+
+```bash
+python3 labs/harness-and-protocol.py search remove pod
+```
+
+```text
+all 30 tools: about 652 tokens; search 'remove pod' returns []: about 0 tokens
+```
+
+### 3. Change it yourself
+
+- Feed the failing assertion back into the next attempt, using Ollama as the model.
+- Add `initialize` to the server and reject calls made before it.
+- Improve `search` so that "remove" finds "delete".
+
+### 4. Explain it back
+
+1. Why should verification live outside the model?
+2. What does MCP add on top of an existing REST API?
+3. What is the risk of loading tools on demand?

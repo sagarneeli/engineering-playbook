@@ -152,3 +152,101 @@ backend llm
     1. Longer-window token budgets plus per-tenant fair scheduling and priority. Lowering the per-minute limit hurts normal users first.
     2. Prefix-aware or session-affinity routing with a load cap. Without the cap a popular prefix makes a hot replica.
     3. The health check depends on the database, so a shared blip fails them all. Keep liveness and routing checks local, and fail open when all are unhealthy.
+
+## Hands-on lab
+
+**Goal:** Build a token bucket, layer limits by requests and by LLM tokens, and compare balancing algorithms.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" were also run (Docker 28 where used; their output is not pasted here).
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/traffic-quotas-and-scale.py`. Read it before running and predict the output.
+
+```python
+--8<-- "traffic-quotas-and-scale.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Small prompts.** The request limit is the one that bites.
+
+```bash
+python3 labs/traffic-quotas-and-scale.py limit 100
+```
+
+```text
+100 tokens per request: {'ok': 69, 'rejected: requests': 31, 'rejected: tokens': 0}
+```
+
+#### Experiment 2
+
+**Large prompts.** Same request rate, now the token limit bites.
+
+```bash
+python3 labs/traffic-quotas-and-scale.py limit 2000
+```
+
+```text
+2000 tokens per request: {'ok': 6, 'rejected: requests': 31, 'rejected: tokens': 63}
+```
+
+#### Experiment 3
+
+**Round robin with uneven request lengths.**
+
+```bash
+python3 labs/traffic-quotas-and-scale.py balance round_robin
+```
+
+```text
+round_robin: worst queue on one server = 14
+```
+
+#### Experiment 4
+
+**Least connections.**
+
+```bash
+python3 labs/traffic-quotas-and-scale.py balance least_conn
+```
+
+```text
+least_conn: worst queue on one server = 8
+```
+
+### 3. Change it yourself
+
+- Give each user their own bucket plus one global bucket, and let one user flood.
+- Return the wait time for a `Retry-After` header.
+- Add "power of two random choices" and compare with least connections.
+
+### 4. Explain it back
+
+1. Why is a request limit not enough for an LLM API?
+2. What do you charge to the bucket before you know the output length?
+3. Where must limiter state live with ten gateway replicas?
+
+### Try it on real tools (optional)
+
+Needs Docker. nginx rate limiting:
+
+```bash
+mkdir -p /tmp/rl && cd /tmp/rl
+cat > default.conf <<'EOF'
+limit_req_zone $binary_remote_addr zone=z:1m rate=5r/s;
+server { listen 8080; root /usr/share/nginx/html;
+  location / { limit_req zone=z burst=5 nodelay; limit_req_status 429; } }
+EOF
+docker run -d --name lab-rl -p 127.0.0.1:18081:8080 -v "$PWD/default.conf:/etc/nginx/conf.d/default.conf:ro" nginxinc/nginx-unprivileged:stable-alpine-slim
+sleep 2
+for i in $(seq 1 15); do curl -s -o /dev/null -w "%{http_code} " localhost:18081; done; echo
+docker rm -fv lab-rl
+```
+
+Then replace the `root` line's effect with `return 200;` inside `location` and explain why nothing gets limited (hint: nginx request phases).

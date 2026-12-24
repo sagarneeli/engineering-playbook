@@ -188,3 +188,147 @@ if not redis.set(f"otp:pending:{phone}", 1, nx=True, ex=60):
     1. Modulo routing remapped most sessions. Use consistent hashing with bounded load.
     2. Fail closed or grant each region a small pre-allocated budget, which bounds overspend. Full availability with a shared limit permits double spend.
     3. A backlog plus synchronised retries. Admit gradually, add jitter, drop expired work.
+
+## Hands-on lab
+
+**Goal:** Measure key movement under consistent hashing, feel the CP versus AP choice, exhaust a connection pool, and cause a retry storm.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 45 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" were also run (Docker 28 where used; their output is not pasted here).
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/distributed-data-and-load.py`. Read it before running and predict the output.
+
+```python
+--8<-- "distributed-data-and-load.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Consistent hashing, one point per node.** Load is very uneven.
+
+```bash
+python3 labs/distributed-data-and-load.py ring 1
+```
+
+```text
+vnodes=1: moved 9% (modulo hashing moves 79%), load [5263, 2889, 4023, 6056, 1769]
+```
+
+#### Experiment 2
+
+**Virtual nodes.** About a fifth of keys move when adding the fifth node, and load evens out.
+
+```bash
+python3 labs/distributed-data-and-load.py ring 200
+```
+
+```text
+vnodes=200: moved 20% (modulo hashing moves 79%), load [3812, 3695, 4285, 4225, 3983]
+```
+
+#### Experiment 3
+
+**AP during a partition.** Both sides accept.
+
+```bash
+python3 labs/distributed-data-and-load.py cap ap
+```
+
+```text
+A: accepted withdraw(80)
+B: accepted withdraw(80)
+after healing: withdrawn 160 from an account holding 100
+```
+
+#### Experiment 4
+
+**CP during a partition.** Both sides refuse.
+
+```bash
+python3 labs/distributed-data-and-load.py cap cp
+```
+
+```text
+A: refuse withdraw(80), cannot reach the other side
+B: refuse withdraw(80), cannot reach the other side
+after healing: withdrawn 0 from an account holding 100
+```
+
+#### Experiment 5
+
+**Pool, fast queries.**
+
+```bash
+python3 labs/distributed-data-and-load.py pool 500 20 5
+```
+
+```text
+20 connections held 5 ms each = 4,000 req/s ceiling; 500 arriving at once: last one waits 0.12 s
+```
+
+#### Experiment 6
+
+**Pool, slow call inside a transaction.** Same pool, far lower ceiling.
+
+```bash
+python3 labs/distributed-data-and-load.py pool 500 20 2000
+```
+
+```text
+20 connections held 2000 ms each = 10 req/s ceiling; 500 arriving at once: last one waits 50.00 s
+```
+
+#### Experiment 7
+
+**Retry storm.** Count the wasted attempts.
+
+```bash
+python3 labs/distributed-data-and-load.py retry immediate
+```
+
+```text
+immediate: 500 users served in 5s using 1500 attempts
+```
+
+#### Experiment 8
+
+**Exponential backoff with jitter.** Far fewer attempts; compare the total time too.
+
+```bash
+python3 labs/distributed-data-and-load.py retry backoff
+```
+
+```text
+backoff: 500 users served in 11s using 1128 attempts
+```
+
+### 3. Change it yourself
+
+- Remove the jitter from backoff (use `min(2 ** n, 16)` exactly). What happens to the waves?
+- In CP mode, let a side that holds a majority of three replicas accept writes.
+- Add a client-side rate limiter of 100 per second to `retry` and compare attempts.
+
+### 4. Explain it back
+
+1. Why does modulo hashing move most keys?
+2. Which of your own features could accept AP behaviour?
+3. Why can raising `max_connections` make things worse?
+
+### Try it on real tools (optional)
+
+Needs Docker.
+
+```bash
+docker run -d --name lab-pg -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16 -c max_connections=10
+until docker exec lab-pg pg_isready -h 127.0.0.1 -q; do sleep 1; done
+docker exec lab-pg sh -c 'for i in $(seq 1 15); do psql -U postgres -qc "select pg_sleep(3)" >/dev/null & done; wait'
+docker rm -fv lab-pg
+```
+
+Some clients are refused for too many connections.

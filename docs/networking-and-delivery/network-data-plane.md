@@ -78,3 +78,86 @@ add_header Alt-Svc 'h3=":443"; ma=86400';
     1. CPU: user-space QUIC crypto and per-packet UDP overhead (enable GSO/GRO, `reuseport` sharding, offloads). Non-starts: corporate middleboxes block UDP/443 and clients must fall back. Make fallback fast (Happy-Eyeballs-style racing, Alt-Svc with short `ma` first). Roll out per cohort, mobile first, monitor fallback rate, handshake failures and CPU per Gbps. Don't force h3 only.
     2. A 5-tuple hash sends the rebound flow to a different backend, which has no connection state. Switch to Connection-ID-aware routing (QUIC-LB, Envoy/eBPF CID steering). Runner-up "stick sessions by source IP" fails exactly because the IP changes.
     3. Only for idempotent, side-effect-free endpoints (GET, cached reads). Not for billed completions: 0-RTT data is replayable by an attacker, causing duplicate charges and GPU burn. If used, add server-side idempotency keys and replay protection. TTFT is dominated by prefill and queue time, so the ~1 RTT saved is rarely worth the risk.
+
+## Hands-on lab
+
+**Goal:** Compare head-of-line blocking over one ordered byte stream with independent streams, and count handshake round trips.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" were also run, except `curl --http3`, which the stock macOS curl does not support.
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/network-data-plane.py`. Read it before running and predict the output.
+
+```python
+--8<-- "network-data-plane.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**No loss.** Both finish together.
+
+```bash
+python3 labs/network-data-plane.py 99 100
+```
+
+```text
+tcp (one ordered stream)     A done at 59ms  B done at 60ms  C done at 61ms
+quic (independent streams)   A done at 59ms  B done at 60ms  C done at 61ms
+first byte of a request: TCP+TLS1.3 300ms, QUIC 200ms
+```
+
+#### Experiment 2
+
+**Lose packet 3 (stream A).** One stream delivers in order, so everyone waits. With QUIC only stream A waits.
+
+```bash
+python3 labs/network-data-plane.py 3 100
+```
+
+```text
+tcp (one ordered stream)     A done at 153ms  B done at 153ms  C done at 153ms
+quic (independent streams)   A done at 153ms  B done at 60ms  C done at 61ms
+first byte of a request: TCP+TLS1.3 300ms, QUIC 200ms
+```
+
+#### Experiment 3
+
+**Same loss on a short link.** The penalty shrinks with RTT.
+
+```bash
+python3 labs/network-data-plane.py 3 20
+```
+
+```text
+tcp (one ordered stream)     A done at 33ms  B done at 33ms  C done at 33ms
+quic (independent streams)   A done at 33ms  B done at 20ms  C done at 21ms
+first byte of a request: TCP+TLS1.3 60ms, QUIC 40ms
+```
+
+### 3. Change it yourself
+
+- Drop two packets from different streams.
+- Model 0-RTT resumption and say which requests are unsafe to send that way.
+- Change the client's IP mid-transfer and describe what a connection ID gives you.
+
+### 4. Explain it back
+
+1. Why does HTTP/2 over TCP still have head-of-line blocking?
+2. What do your load balancers need in order to route QUIC after a client changes network?
+3. Where would UDP being blocked leave your users?
+
+### Try it on real tools (optional)
+
+Shows which protocol a site offers. Needs a curl built with HTTP/3 for the last command (the macOS one may not be):
+
+```bash
+curl -sI https://cloudflare.com | grep -i alt-svc
+curl -w "tcp=%{time_connect} tls=%{time_appconnect} total=%{time_total}\n" -so /dev/null https://cloudflare.com
+curl --http3 -sI https://cloudflare.com
+```

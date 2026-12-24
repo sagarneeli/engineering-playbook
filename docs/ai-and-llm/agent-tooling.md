@@ -52,3 +52,70 @@ claude mcp list
     1. Sandbox the browser with no secrets, scoped token, approval for writes, treat page text as data. Prompt instructions are the weak runner-up.
     2. Load fewer servers per task, or use tool search or [code mode](../ai-and-llm/ai-systems-engineering.md). Caching reduces price but not context pressure.
     3. Version pinning and review of upgrades.
+
+## Hands-on lab
+
+**Goal:** Run one tool server two ways, local stdio and remote HTTP, and compare the trust boundary.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). 
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/agent-tooling.py`. Read it before running and predict the output.
+
+```python
+--8<-- "agent-tooling.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Local stdio server.** It is your process: it inherits your environment, secrets included.
+
+```bash
+python3 labs/agent-tooling.py stdio
+```
+
+```text
+stdio child sees: {"user": "you", "can_read_secret": true}
+```
+
+#### Experiment 2
+
+**Remote server with a valid token.** It sees only what the request carries.
+
+```bash
+python3 labs/agent-tooling.py http lab-token
+```
+
+```text
+http server answers: {"user": "from-token", "can_read_secret": false}
+```
+
+#### Experiment 3
+
+**Bad token.**
+
+```bash
+python3 labs/agent-tooling.py http wrong
+```
+
+```text
+http server answers: 401 Unauthorized
+```
+
+### 3. Change it yourself
+
+- Pass a minimal `env` to the stdio child and confirm the secret disappears.
+- Give tokens scopes and reject a write with a read-only token.
+- Add a request timeout and decide what the model should be told.
+
+### 4. Explain it back
+
+1. Why is installing a stdio server like running any other program?
+2. What does a remote server need that a local one does not?
+3. Where should the user identity come from?

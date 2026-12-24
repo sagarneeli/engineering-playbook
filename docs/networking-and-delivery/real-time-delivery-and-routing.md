@@ -150,3 +150,97 @@ traceroute -n <host>
     1. Dropped streams were retried as new requests. Use request IDs, resumable output buffers, graceful drain and jittered reconnect. Longer timeouts do not help a restarting server.
     2. Terminate media near users and carry it over a private backbone, or place inference in more regions. A bigger GPU does not remove transit distance.
     3. MTU mismatch from encapsulation with ICMP blocked. Verify with do-not-fragment pings, then align MTU. Raising timeouts only delays the hang.
+
+## Hands-on lab
+
+**Goal:** Implement longest-prefix routing, measure a selective forwarding unit against a mesh, and snap noisy GPS to a road.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" were also run (Docker 28 where used; their output is not pasted here).
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/real-time-delivery-and-routing.py`. Read it before running and predict the output.
+
+```python
+--8<-- "real-time-delivery-and-routing.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Longest prefix wins.**
+
+```bash
+python3 labs/real-time-delivery-and-routing.py route 10.1.2.9 10.1.9.9 10.9.9.9 8.8.8.8
+```
+
+```text
+10.1.2.9     matches ['0.0.0.0/0', '10.0.0.0/8', '10.1.0.0/16', '10.1.2.0/24'] -> rack-2
+10.1.9.9     matches ['0.0.0.0/0', '10.0.0.0/8', '10.1.0.0/16'] -> cluster
+10.9.9.9     matches ['0.0.0.0/0', '10.0.0.0/8'] -> corp
+8.8.8.8      matches ['0.0.0.0/0'] -> internet
+```
+
+#### Experiment 2
+
+**Small call.**
+
+```bash
+python3 labs/real-time-delivery-and-routing.py sfu 4
+```
+
+```text
+4 people: mesh uplink 4.5 Mbps each, SFU uplink 1.5 Mbps each, SFU egress 18 Mbps
+```
+
+#### Experiment 3
+
+**Large call.** Mesh uplink is impossible for home connections; the cost moves to the server egress.
+
+```bash
+python3 labs/real-time-delivery-and-routing.py sfu 50
+```
+
+```text
+50 people: mesh uplink 73.5 Mbps each, SFU uplink 1.5 Mbps each, SFU egress 3675 Mbps
+```
+
+#### Experiment 4
+
+**Map matching, simplified.** Noisy points snapped to a straight road.
+
+```bash
+python3 labs/real-time-delivery-and-routing.py gps
+```
+
+```text
+raw (  0,  -9.4)  matched (0, 0.0)
+raw ( 20,  -9.2)  matched (20, 0.0)
+raw ( 40,   5.4)  matched (40, 0.0)
+raw ( 60, -18.4)  matched (60, 0.0)
+raw ( 80,  -1.1)  matched (80, 0.0)
+```
+
+### 3. Change it yourself
+
+- Add a `/32` route and a second equal-length route. How would a real router choose?
+- Make the SFU forward only the 4 loudest speakers and recompute egress.
+- Add a second parallel road and decide which one a point belongs to using the previous point.
+
+### 4. Explain it back
+
+1. What changes hop by hop: the IP address or the MAC address?
+2. Why does an SFU not decode video?
+3. What happens when 100,000 drivers reconnect at once?
+
+### Try it on real tools (optional)
+
+```bash
+route -n get 8.8.8.8      # which route and interface macOS picks
+netstat -rn | head -20
+traceroute -m 15 8.8.8.8
+```

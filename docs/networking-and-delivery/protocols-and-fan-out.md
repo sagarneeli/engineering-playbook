@@ -146,3 +146,90 @@ ss -tn state established | wc -l
     1. Cached DNS answers and long-lived connections never re-resolve. Set connection max age, and use anycast or health-checked load balancing.
     2. Only with user or permission set in the key, a short TTL and invalidation on permission change; otherwise do not shared-cache.
     3. Coalesce deltas on a short interval, shard the channel's fan-out, and send the final persisted message. Bigger gateways only postpone it.
+
+## Hands-on lab
+
+**Goal:** Watch DNS caching serve a stale record, send an HTTP QUERY request, and build persist-then-fan-out.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" were also run (Docker 28 where used; their output is not pasted here).
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/protocols-and-fan-out.py`. Read it before running and predict the output.
+
+```python
+--8<-- "protocols-and-fan-out.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Long TTL.** A failover at t=50 is not seen until the cache expires.
+
+```bash
+python3 labs/protocols-and-fan-out.py dns 300
+```
+
+```text
+ttl=300s: clients sent 250 of 400 requests to the dead address
+```
+
+#### Experiment 2
+
+**Short TTL.** Faster failover, ten times the lookups.
+
+```bash
+python3 labs/protocols-and-fan-out.py dns 30
+```
+
+```text
+ttl=30s: clients sent 10 of 400 requests to the dead address
+```
+
+#### Experiment 3
+
+**HTTP QUERY.** A safe request with a body. Whether proxies pass it through is a separate question.
+
+```bash
+python3 labs/protocols-and-fan-out.py query
+```
+
+```text
+200 results for {"q":"kafka","limit":5}
+```
+
+#### Experiment 4
+
+**Persist, then push.** A disconnected client catches up from its cursor.
+
+```bash
+python3 labs/protocols-and-fan-out.py fanout
+```
+
+```text
+carol missed, fetched by cursor: ['deploy done']
+bob received: ['hi', 'deploy done']
+```
+
+### 3. Change it yourself
+
+- Count DNS lookups for each TTL.
+- Deliver a message twice and make the client deduplicate by sequence number.
+- Fan out to 10,000 members and time it. Where would you shard?
+
+### 4. Explain it back
+
+1. Why do clients sometimes ignore your TTL?
+2. What does QUERY give you that POST does not?
+3. What breaks if you push before persisting?
+
+### Try it on real tools (optional)
+
+```bash
+dig +noall +answer example.com; sleep 5; dig +noall +answer example.com   # watch the TTL count down
+dig +trace example.com
+```

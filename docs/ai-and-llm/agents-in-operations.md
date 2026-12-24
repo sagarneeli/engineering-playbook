@@ -62,3 +62,83 @@ rules:
     1. Namespace-scoped read access, approved and audited writes through a narrow tool or pull request. Cluster-admin turns one bad inference or injection into a cluster-wide incident.
     2. Git is the source of truth. Change the manifest by pull request. Disabling self-heal is the wrong fix.
     3. Injection. Treat logs as data, limit actions and egress, and show the evidence to the approver.
+
+## Hands-on lab
+
+**Goal:** Play the in-cluster operator: diagnose a broken Service and require approval before changing it.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" have **not** been run.
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/agents-in-operations.py`. Read it before running and predict the output.
+
+```python
+--8<-- "agents-in-operations.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Denied.** The diagnosis is still useful; nothing changes.
+
+```bash
+python3 labs/agents-in-operations.py no
+```
+
+```text
+1. selector: {'app': 'web'}
+2. endpoints: []
+3. pod labels: {'app': 'webapp'}
+4. proposed patch: selector -> {'app': 'webapp'}
+5. not approved: nothing changed
+endpoints now: []
+```
+
+#### Experiment 2
+
+**Approved.**
+
+```bash
+python3 labs/agents-in-operations.py yes
+```
+
+```text
+1. selector: {'app': 'web'}
+2. endpoints: []
+3. pod labels: {'app': 'webapp'}
+4. proposed patch: selector -> {'app': 'webapp'}
+5. applied
+endpoints now: ['web-1', 'web-2']
+```
+
+### 3. Change it yourself
+
+- Add a second fault (wrong `targetPort`) and extend the diagnosis.
+- Write an audit record for every step.
+- Give the agent a read-only role and make applying a separate identity.
+
+### 4. Explain it back
+
+1. Which actions should never be automatic?
+2. What RBAC would you give the agent?
+3. How could a log line in a pod inject instructions into the agent?
+
+### Try it on real tools (optional)
+
+Needs kind.
+
+```bash
+kind create cluster --name lab
+kubectl create deploy web --image=nginx
+kubectl expose deploy web --port=80
+kubectl patch svc web -p '{"spec":{"selector":{"app":"wrong"}}}'
+kubectl get endpoints web          # empty: diagnose it
+kubectl get pods --show-labels
+kubectl patch svc web -p '{"spec":{"selector":{"app":"web"}}}'
+kind delete cluster --name lab
+```

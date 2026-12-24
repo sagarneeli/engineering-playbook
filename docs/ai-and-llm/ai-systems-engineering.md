@@ -157,3 +157,94 @@ route:
     1. Slice evaluation: rare intents, languages and long context. Add them to the gate and route those slices to the larger model. A higher average score would not have shown it.
     2. The retry duplicates completed writes. Idempotency keys, a checkpoint of progress and bounded batch approval. Blind retry is the failure.
     3. Shadow, diff, fix until the match rate is stable, then canary by percentage with automatic rollback on mismatch, error rate or latency. A big-bang switch relying on unit tests is the runner-up and misses real inputs.
+
+## Hands-on lab
+
+**Goal:** See what soft targets carry, what code mode saves, and how shadow comparison catches a rewrite bug.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). 
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/ai-systems-engineering.py`. Read it before running and predict the output.
+
+```python
+--8<-- "ai-systems-engineering.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Hard-ish targets.**
+
+```bash
+python3 labs/ai-systems-engineering.py distill 1
+```
+
+```text
+T=1.0: cat=0.881  dog=0.119  car=0.000
+```
+
+#### Experiment 2
+
+**Softened targets.** The student learns that dog is far closer to cat than car is.
+
+```bash
+python3 labs/ai-systems-engineering.py distill 4
+```
+
+```text
+T=4.0: cat=0.574  dog=0.348  car=0.078
+```
+
+#### Experiment 3
+
+**Every result goes through the model.**
+
+```bash
+python3 labs/ai-systems-engineering.py codemode direct
+```
+
+```text
+direct: about 1289 tokens of results enter the model context
+```
+
+#### Experiment 4
+
+**Code loops in a sandbox and returns a summary.**
+
+```bash
+python3 labs/ai-systems-engineering.py codemode code
+```
+
+```text
+code: about 7 tokens of results enter the model context
+```
+
+#### Experiment 5
+
+**Shadow comparison.** A rounding difference you would not see in a few unit tests.
+
+```bash
+python3 labs/ai-systems-engineering.py shadow
+```
+
+```text
+500 of 1000 mirrored requests differ; first: input=7 old=8 new=7
+```
+
+### 3. Change it yourself
+
+- Add a failure on event 17 and make the summary report it.
+- Fix the rewrite and get zero differences.
+- Log an input hash instead of raw values for mismatches.
+
+### 4. Explain it back
+
+1. Why raise temperature during distillation?
+2. What must the sandbox restrict in code mode?
+3. Why must the shadow path have no side effects?

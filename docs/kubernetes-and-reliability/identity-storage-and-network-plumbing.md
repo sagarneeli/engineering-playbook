@@ -168,3 +168,96 @@ ss -tan state time-wait | wc -l
     1. NAT source-port or conntrack exhaustion from many new connections to one destination. Confirm with NAT error metrics; fix with connection pooling and HTTP/2, then more NAT IPs or a private endpoint. Raising client timeouts only hides it.
     2. The pool cached the old password past lease expiry. Recycle connections with a max lifetime shorter than the lease and re-read the file, or have the agent signal the app on renewal.
     3. Orphaned anonymous volumes (or build cache). Run containers with --rm and schedule docker volume prune on disposable runners. A blind system prune --volumes on a shared host risks real data.
+
+## Hands-on lab
+
+**Goal:** Issue short-lived credentials, find leftover volumes, and run out of NAT ports.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" were also run (Docker 28 where used; their output is not pasted here).
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/identity-storage-and-network-plumbing.py`. Read it before running and predict the output.
+
+```python
+--8<-- "identity-storage-and-network-plumbing.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Short-lived credential, never renewed.**
+
+```bash
+python3 labs/identity-storage-and-network-plumbing.py lease 30 none
+```
+
+```text
+ttl=30 renew=False: failed calls 14/20
+```
+
+#### Experiment 2
+
+**Renewed at one third of TTL remaining.**
+
+```bash
+python3 labs/identity-storage-and-network-plumbing.py lease 30 renew
+```
+
+```text
+ttl=30 renew=True: failed calls 0/20
+```
+
+#### Experiment 3
+
+**NAT, moderate load** to one destination.
+
+```bash
+python3 labs/identity-storage-and-network-plumbing.py nat 200 60
+```
+
+```text
+200/s held 60s needs 12,000 ports of 64,000 -> OK
+```
+
+#### Experiment 4
+
+**New connection per request.** Ports run out. Connection reuse fixes it.
+
+```bash
+python3 labs/identity-storage-and-network-plumbing.py nat 2000 60
+```
+
+```text
+2000/s held 60s needs 120,000 ports of 64,000 -> EXHAUSTED
+```
+
+### 3. Change it yourself
+
+- Make the issuer unavailable from t=40 to t=70. Which TTL survives?
+- Add a second public IP to `nat`.
+- Compute how many ports keep-alive saves at 2,000 requests per second and 100 ms each.
+
+### 4. Explain it back
+
+1. What does a pod present to Vault to prove who it is?
+2. Why is a dynamic database user safer than a stored password?
+3. Why does `docker rm` leave some data behind?
+
+### Try it on real tools (optional)
+
+The volume leak, with Docker:
+
+```bash
+docker run -d --name lab-db -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+vol=$(docker inspect lab-db -f '{{(index .Mounts 0).Name}}')
+docker rm -f lab-db
+docker volume ls -qf dangling=true | grep "$vol"    # the data volume is still there
+docker volume rm "$vol"
+```
+
+This removes only the volume you just created. `docker volume prune` would delete other unused volumes too.

@@ -21,6 +21,9 @@ markdown_extensions:
   - tables
   - toc: { permalink: true }
   - pymdownx.details
+  - pymdownx.snippets:
+      base_path: [labs]
+      check_paths: true
   - pymdownx.superfences:
       custom_fences:
         - name: mermaid

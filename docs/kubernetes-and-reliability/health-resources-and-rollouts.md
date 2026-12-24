@@ -198,3 +198,107 @@ strategy:
     1. Liveness checks only the process; readiness checks the database; decide on degraded responses. Longer timeouts only move the threshold.
     2. Host memory limit and load-time peak: last state, events, kernel log. More GPU memory does not change a cgroup RAM limit.
     3. A quality signal in the canary analysis. More traffic with the same metrics still cannot see it.
+
+## Hands-on lab
+
+**Goal:** Separate liveness from readiness, produce exit code 137, and gate a canary on metrics.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" were also run (Docker 28 where used; their output is not pasted here).
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/health-resources-and-rollouts.py`. Read it before running and predict the output.
+
+```python
+--8<-- "health-resources-and-rollouts.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Liveness depends on the database.** A database blip restarts healthy processes.
+
+```bash
+python3 labs/health-resources-and-rollouts.py probes yes
+```
+
+```text
+liveness checks db=True: in load balancer yyynnnnnnyyy, restarts=6
+```
+
+#### Experiment 2
+
+**Readiness only.** Traffic stops, no restarts.
+
+```bash
+python3 labs/health-resources-and-rollouts.py probes no
+```
+
+```text
+liveness checks db=False: in load balancer yyynnnnnnyyy, restarts=0
+```
+
+#### Experiment 3
+
+**137.** SIGKILL is signal 9. It does not by itself prove an OOM.
+
+```bash
+python3 labs/health-resources-and-rollouts.py oom
+```
+
+```text
+returncode=-9; a shell or Docker reports 128+9 = 137
+```
+
+#### Experiment 4
+
+**1% canary with a bad build.** Few users hurt.
+
+```bash
+python3 labs/health-resources-and-rollouts.py canary 0.01 0.05
+```
+
+```text
+weight=1% requests=100 errors=6 (6.00%, baseline 1%) -> abort; users hurt=6
+```
+
+#### Experiment 5
+
+**50% canary, same build.**
+
+```bash
+python3 labs/health-resources-and-rollouts.py canary 0.5 0.05
+```
+
+```text
+weight=50% requests=5000 errors=231 (4.62%, baseline 1%) -> abort; users hurt=231
+```
+
+### 3. Change it yourself
+
+- Lower the canary weight to 0.001 and vary the seed. When is the sample too small to judge?
+- Add a startup probe for a model that takes 90 seconds to load.
+- Compare p99 latency as well as errors.
+
+### 4. Explain it back
+
+1. What is the difference between a memory limit and a CPU limit when exceeded?
+2. What does the scheduler look at, requests or limits?
+3. How do you prove a 137 was an OOM?
+
+### Try it on real tools (optional)
+
+Needs Docker.
+
+```bash
+docker run --name lab-hog --memory=64m --memory-swap=64m python:3.13-slim python -c "x=bytearray(200*1024*1024)"; echo "exit=$?"
+docker inspect lab-hog --format 'OOMKilled={{.State.OOMKilled}}'
+docker rm lab-hog
+docker run --rm --cpus=0.2 python:3.13-slim python -c "import time; t=time.time(); sum(range(10**7)); print(f'wall {time.time()-t:.1f}s cpu {time.process_time():.1f}s')"
+```
+
+In the last command, wall time far above CPU time is throttling: the process was paused, not killed.

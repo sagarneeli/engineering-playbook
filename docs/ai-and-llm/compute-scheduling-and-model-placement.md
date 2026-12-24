@@ -228,3 +228,106 @@ lm_eval --model vllm --model_args pretrained=<model> --tasks gsm8k --limit 500
     1. **(B) first.** 140 GB of weights in 160 GB leaves almost no KV room, so (A) alone still OOMs. 8-bit (about 70 GB) with TP 2 leaves cache room; gate on an eval. (C) works but adds hardware and network hops. (D) shrinks the budget and makes it worse.
     2. The interconnect: whether TP ended up crossing the network (nvidia-smi topo, NCCL transport logs, placement labels). Bigger GPUs don't fix a topology fault.
     3. Set maxSurge 0 and maxUnavailable 1 so old pods free GPUs first, keeping enough remaining capacity, or preempt batch work with priority classes. Longer timeouts change nothing.
+
+## Hands-on lab
+
+**Goal:** Compare a restart loop with reconciliation, place a model across GPUs, and quantize weights.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). 
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/compute-scheduling-and-model-placement.py`. Read it before running and predict the output.
+
+```python
+--8<-- "compute-scheduling-and-model-placement.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Single host model.** Nothing replaces work from a dead host.
+
+```bash
+python3 labs/compute-scheduling-and-model-placement.py reconcile compose
+```
+
+```text
+compose: after losing n1, running = ['web-3']
+```
+
+#### Experiment 2
+
+**Desired state.** Replicas are recreated elsewhere.
+
+```bash
+python3 labs/compute-scheduling-and-model-placement.py reconcile kubernetes
+```
+
+```text
+kubernetes: after losing n1, running = ['web-3', 'web-new-0', 'web-new-1']
+```
+
+#### Experiment 3
+
+**Tensor parallelism.**
+
+```bash
+python3 labs/compute-scheduling-and-model-placement.py place tensor
+```
+
+```text
+tensor x2: 70 GB per GPU, 80 all-reduces per token, needs a fast link
+```
+
+#### Experiment 4
+
+**Pipeline parallelism.**
+
+```bash
+python3 labs/compute-scheduling-and-model-placement.py place pipeline
+```
+
+```text
+pipeline x2: 70 GB per GPU, 1 activation hop per token, stages wait on each other
+```
+
+#### Experiment 5
+
+**8-bit.**
+
+```bash
+python3 labs/compute-scheduling-and-model-placement.py quantize 8
+```
+
+```text
+ 8 bits: 8B-parameter model = 8 GB, mean error = 0.0235
+```
+
+#### Experiment 6
+
+**4-bit.** Half the memory, far more error. The single outlier sets the scale.
+
+```bash
+python3 labs/compute-scheduling-and-model-placement.py quantize 4
+```
+
+```text
+ 4 bits: 8B-parameter model = 4 GB, mean error = 0.4269
+```
+
+### 3. Change it yourself
+
+- Remove the outlier and rerun 4 bits. Then use one scale per block of 64 values.
+- Give `reconcile` a capacity per node and leave pods Pending.
+- Run `ollama show qwen2.5:3b` and find the quantization of the model you use.
+
+### 4. Explain it back
+
+1. When must you split a model, and when should you replicate it?
+2. Which layer of the CUDA stack fails when the driver is too old?
+3. Why do you need an evaluation gate after quantizing?

@@ -158,3 +158,96 @@ print(resp.usage.cache_creation_input_tokens, resp.usage.cache_read_input_tokens
     1. Scale on waiting requests or queue time, not GPU utilisation. Keep warm replicas, pre-pull images and weights, pre-scale for the known peak. More utilisation alerts do not help.
     2. Higher concurrency and lower acceptance: verification consumes compute the batch needed, and the draft takes KV memory. Gate or disable by load.
     3. The changing line near the start invalidates the cached prefix on every call. Move it to the end of the prompt.
+
+## Hands-on lab
+
+**Goal:** Autoscale on the right signal, reason about speculative decoding, and measure prompt caching.
+
+**Needs:** Python 3.10+. The model experiments also need [Ollama](https://ollama.com) running with `ollama pull qwen2.5:3b` (about 1.9 GB). **Time:** about 40 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). 
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/llm-serving-performance.py`. Read it before running and predict the output.
+
+```python
+--8<-- "llm-serving-performance.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Scale on GPU busy.** It reads 100% whether you are slightly or badly behind, so it adds one replica at a time.
+
+```bash
+python3 labs/llm-serving-performance.py autoscale gpu
+```
+
+```text
+scale on gpu: peak queue=500, final queue=0, replicas=6
+```
+
+#### Experiment 2
+
+**Scale on queue depth.**
+
+```bash
+python3 labs/llm-serving-performance.py autoscale queue
+```
+
+```text
+scale on queue: peak queue=400, final queue=0, replicas=8
+```
+
+#### Experiment 3
+
+**Good draft model.**
+
+```bash
+python3 labs/llm-serving-performance.py speculate 0.9
+```
+
+```text
+acceptance 90%: 4.10 tokens per large-model pass
+```
+
+#### Experiment 4
+
+**Poor draft model.** Barely better than one token per pass, and drafting is not free.
+
+```bash
+python3 labs/llm-serving-performance.py speculate 0.2
+```
+
+```text
+acceptance 20%: 1.22 tokens per large-model pass
+```
+
+#### Experiment 5
+
+**Prompt caching on a real model.** Compare the three timings. Putting a timestamp first destroys the reuse.
+
+```bash
+python3 labs/llm-serving-performance.py cache
+```
+
+```text
+first call      prompt processing   6.32s
+same prefix     prompt processing   0.07s
+changed prefix  prompt processing   5.91s
+```
+
+### 3. Change it yourself
+
+- Change model load time from 15 to 120 ticks. What helps now?
+- Find the acceptance rate below which speculation loses, if each pass costs 1.2x a normal one.
+- Move the timestamp to the end of the prompt and rerun `cache`.
+
+### 4. Explain it back
+
+1. Why is GPU utilisation a poor autoscaling signal?
+2. Why does greedy speculative decoding give the same output as the large model alone?
+3. What makes a prefix cacheable?

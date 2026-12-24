@@ -105,3 +105,86 @@ print(10_000_000 * 1536 * 4 / 1e9, "GB of raw vectors")   # 61 GB before index o
     1. Chunk boundaries and token limits: the procedure was split or truncated. Split by structure and retrieve the parent section. A bigger k alone may still miss the orphaned tail.
     2. Embeddings blur exact identifiers. Add hybrid keyword search and metadata filters. A larger embedding dimension does not guarantee exact match.
     3. Build a second index with the new model, dual-write, backfill, compare metrics, switch queries, then retire the old one. Mixing vectors in one index breaks ranking.
+
+## Hands-on lab
+
+**Goal:** Compare chunking strategies and see what vector dimensions cost.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). 
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/indexing.py`. Read it before running and predict the output.
+
+```python
+--8<-- "indexing.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Fixed-size chunks.** Read the returned chunk: is the instruction complete?
+
+```bash
+python3 labs/indexing.py fixed 256
+```
+
+```text
+fixed, 256 dims: top chunk (0.47): 'evoke the old key last. Database failover. Promote the repli'
+  storage for 10M chunks: 10.24 GB as float32
+```
+
+#### Experiment 2
+
+**Chunks split on headings.**
+
+```bash
+python3 labs/indexing.py semantic 256
+```
+
+```text
+semantic, 256 dims: top chunk (0.58): 'Rotating keys. Create the new key. Deploy it. Revoke the old key last. '
+  storage for 10M chunks: 10.24 GB as float32
+```
+
+#### Experiment 3
+
+**Too few dimensions.** Unrelated words collide and scores blur.
+
+```bash
+python3 labs/indexing.py semantic 8
+```
+
+```text
+semantic, 8 dims: top chunk (0.91): 'Rotating keys. Create the new key. Deploy it. Revoke the old key last. '
+  storage for 10M chunks: 0.32 GB as float32
+```
+
+#### Experiment 4
+
+**Very wide vectors.** Storage grows linearly.
+
+```bash
+python3 labs/indexing.py semantic 3072
+```
+
+```text
+semantic, 3072 dims: top chunk (0.58): 'Rotating keys. Create the new key. Deploy it. Revoke the old key last. '
+  storage for 10M chunks: 122.88 GB as float32
+```
+
+### 3. Change it yourself
+
+- Add 10-character overlap to fixed chunking.
+- Ask "how do I swap credentials". This toy embedding matches words only; what would a real embedding model do?
+- With Ollama, run `ollama pull nomic-embed-text` and replace `embed` with a call to `/api/embed`.
+
+### 4. Explain it back
+
+1. Why does chunk size trade precision against context?
+2. What must you do when you change embedding model?
+3. When would keyword search beat vectors?

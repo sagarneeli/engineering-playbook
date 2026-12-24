@@ -96,3 +96,86 @@ metadata:
     1. Config and data restored but *semantic version coupling* was ignored: vectors from model A queried with model B embeddings are incompatible. Fix: store embedding model ID in index metadata and gate cutover on a retrieval smoke eval (known queries, expected hits); keep embedding service versions in the same GitOps/backup set; re-embed or restore a matching snapshot. Passing pod-readiness checks proved nothing.
     2. Replicate: Postgres sessions (5 min RPO means streaming or async replica with tight lag alerting), vector store (snapshot plus replicate if rebuild exceeds RTO). Rebuild: stateless services, gateways, caches. Model weights: pre-stage in the DR region (immutable, cheap to replicate). Biggest RTO threat: GPU capacity and 100+ GB weight loading on new nodes. Pre-reserved capacity, node-local weight caches, and a degraded smaller-model mode beat any backup tuning.
     3. The snapshot was crash-consistent, not app-consistent. Use pre-snapshot quiesce hooks or, better, native DB backup with WAL archiving (PITR) so recovery replays to a precise target time and meets the stated RPO. Runner-up (more frequent snapshots) lowers exposure but never fixes consistency, and adds I/O load.
+
+## Hands-on lab
+
+**Goal:** Model recovery from backups and see what sets RPO and RTO.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" have **not** been run.
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/reliability.py`. Read it before running and predict the output.
+
+```python
+--8<-- "reliability.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Hourly snapshots.**
+
+```bash
+python3 labs/reliability.py 60 none 30
+```
+
+```text
+snapshot every 60m, wal=False: lose 17 min of orders, back in 55 min
+```
+
+#### Experiment 2
+
+**Add continuous log shipping.** Data loss drops; recovery time does not.
+
+```bash
+python3 labs/reliability.py 60 wal 30
+```
+
+```text
+snapshot every 60m, wal=True: lose 1 min of orders, back in 55 min
+```
+
+#### Experiment 3
+
+**Bigger dataset.** RTO is now dominated by the data restore.
+
+```bash
+python3 labs/reliability.py 60 wal 120
+```
+
+```text
+snapshot every 60m, wal=True: lose 1 min of orders, back in 145 min
+```
+
+### 3. Change it yourself
+
+- Add a step where GPU quota in the recovery region takes 240 minutes. What dominates?
+- Make one in ten restores fail and compute expected RTO.
+- Write the runbook order: which objects must exist before which?
+
+### 4. Explain it back
+
+1. Which of RPO and RTO does backup frequency change?
+2. Why is Git not a data backup?
+3. When did you last restore one of your own backups?
+
+### Try it on real tools (optional)
+
+Needs kind (`brew install kind`). Proves that manifests restore and data does not:
+
+```bash
+kind create cluster --name dr
+kubectl create cm app --from-literal=v=1
+kubectl get cm app -o yaml > /tmp/app.yaml
+kubectl run w --image=nginx && kubectl wait --for=condition=Ready pod/w
+kubectl exec w -- sh -c "echo order-42 > /usr/share/nginx/html/orders"
+kind delete cluster --name dr && kind create cluster --name dr
+kubectl create -f /tmp/app.yaml      # config is back
+kubectl get pod w                    # the workload and its data are not
+kind delete cluster --name dr
+```

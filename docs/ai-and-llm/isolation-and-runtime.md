@@ -162,3 +162,96 @@ runsc --root /run/containerd/runsc/k8s.io list
     3. Exfiltration through *permitted* channels: data sent in a prompt or POST body to an allowlisted LLM or SaaS endpoint, or via DNS if DNS egress isn't controlled. Close with destination-level data controls (egress content inspection where feasible, DNS filtering, scoped credentials, least-privilege data access for the agent). Key hiding alone only prevents key theft.
 
     4. **(C) first.** (A) treats symptoms: 94% idle capacity just gets bigger, and the API server and scheduler limits remain. (B) saves money but resume means a cold pod start (25 s) and loses in-memory state, so it fails the UX. (C) hosts many sandboxed sessions per pod and resumes from checkpoint (claimed under 500 ms) while Kubernetes sees only the worker pool. Caveats: snapshot size limits, side-effect idempotency, per-worker blast radius, and you now operate a second scheduler. Phase it in for the idle-heavy long sessions first.
+
+## Hands-on lab
+
+**Goal:** Limit what untrusted code can reach, and suspend and resume an agent session.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" were also run (Docker 28 where used; their output is not pasted here).
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/isolation-and-runtime.py`. Read it before running and predict the output.
+
+```python
+--8<-- "isolation-and-runtime.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Shared environment.** Generated code reads the key.
+
+```bash
+python3 labs/isolation-and-runtime.py env shared
+```
+
+```text
+shared -> secret visible: demo-not-a-real-key
+```
+
+#### Experiment 2
+
+**Scrubbed environment.** This is not a sandbox: the code can still read your files and use the network.
+
+```bash
+python3 labs/isolation-and-runtime.py env clean
+```
+
+```text
+clean -> secret visible: None
+```
+
+#### Experiment 3
+
+**CPU limit.** A runaway loop is killed.
+
+```bash
+python3 labs/isolation-and-runtime.py limit
+```
+
+```text
+runaway loop ended by signal 24
+```
+
+#### Experiment 4
+
+**Suspend and resume.** Only explicit state survives this toy version; real snapshots also keep memory.
+
+```bash
+python3 labs/isolation-and-runtime.py session
+```
+
+```text
+resumed: ['read ticket', 'drafted fix', 'approved, applied']
+```
+
+### 3. Change it yourself
+
+- From the "clean" child, try reading a file in your home directory. Note that it works.
+- Make the resume fail (corrupt the file) and add a cold-start fallback.
+- Do the Docker version below and check which of these it closes.
+
+### 4. Explain it back
+
+1. What does a container share with the host that a microVM does not?
+2. Why inject credentials at a proxy and not in the sandbox?
+3. What must a snapshot never contain?
+
+### Try it on real tools (optional)
+
+Needs Docker. No network, read-only, limited:
+
+```bash
+docker run --rm --network none --read-only --cap-drop ALL --memory 128m --pids-limit 50 --user 65534 python:3.13-slim python -c "
+import socket
+try: socket.create_connection(('1.1.1.1', 443), 2)
+except OSError as e: print('network:', e)
+try: open('/x', 'w')
+except OSError as e: print('write:', e)
+"
+```

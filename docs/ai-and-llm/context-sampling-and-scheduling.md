@@ -156,3 +156,110 @@ spec:
     1. Reserve output, cap retrieval, summarise old turns and keep system text pinned. Just buying a larger window raises cost and only delays it.
     2. Schema-constrained decoding, low temperature, no repetition penalties, validate and retry. Temperature alone does not guarantee valid JSON.
     3. Each holds part of its pods and waits for the rest. Gang scheduling admits a whole job or none.
+
+## Hands-on lab
+
+**Goal:** Overflow a context window, watch temperature change output, and see why gang scheduling matters.
+
+**Needs:** Python 3.10+. The model experiments also need [Ollama](https://ollama.com) running with `ollama pull qwen2.5:3b` (about 1.9 GB). **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). 
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/context-sampling-and-scheduling.py`. Read it before running and predict the output.
+
+```python
+--8<-- "context-sampling-and-scheduling.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Window large enough.**
+
+```bash
+python3 labs/context-sampling-and-scheduling.py context 8192
+```
+
+```text
+num_ctx=8192: prompt tokens processed=1853, answer='PINEAPPLE'
+```
+
+#### Experiment 2
+
+**Window too small.** Look at how many prompt tokens were processed, and what happened to the fact at the start.
+
+```bash
+python3 labs/context-sampling-and-scheduling.py context 512
+```
+
+```text
+num_ctx=512: prompt tokens processed=258, answer='Mild'
+```
+
+#### Experiment 3
+
+**Temperature 0.**
+
+```bash
+python3 labs/context-sampling-and-scheduling.py sample 0
+```
+
+```text
+T=0.0 seed=1: Penguin
+T=0.0 seed=2: Penguin
+T=0.0 seed=3: Penguin
+```
+
+#### Experiment 4
+
+**High temperature.** Output can differ by seed.
+
+```bash
+python3 labs/context-sampling-and-scheduling.py sample 1.5
+```
+
+```text
+T=1.5 seed=1: Whale
+T=1.5 seed=2: Panda
+T=1.5 seed=3: Panda
+```
+
+#### Experiment 5
+
+**Default scheduling.** Two jobs each hold part of what they need: deadlock.
+
+```bash
+python3 labs/context-sampling-and-scheduling.py gang default
+```
+
+```text
+default: held={'jobA': 4, 'jobB': 4}, running=[], idle-but-held GPUs=8
+```
+
+#### Experiment 6
+
+**Gang scheduling.** One runs, one waits.
+
+```bash
+python3 labs/context-sampling-and-scheduling.py gang volcano
+```
+
+```text
+volcano: held={'jobA': 6, 'jobB': 0}, running=['jobA'], idle-but-held GPUs=0
+```
+
+### 3. Change it yourself
+
+- Move the fact to the end of the prompt and rerun with 512.
+- Add `top_p=0.1` with temperature 1.5.
+- Add a third job needing 2 GPUs to `gang`. Should it jump the queue?
+
+### 4. Explain it back
+
+1. Did the server warn you that it truncated? How would you detect this in production?
+2. Why is temperature 0 not a guarantee of identical output across hardware?
+3. What does gang scheduling cost in utilisation?

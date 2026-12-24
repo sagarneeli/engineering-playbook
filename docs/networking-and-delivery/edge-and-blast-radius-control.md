@@ -92,3 +92,82 @@ common_http_protocol_options: { idle_timeout: 60s }
     1. Economic DoS: edge absorbed bytes but the attacker (or a bug) sends *valid, expensive* requests (huge prompts, high max_tokens). Queue depth rises and TTFT balloons. First move: admission control by estimated tokens and concurrency per key at the gateway, with 429 and Retry-After, then bounded queue wait and priority tiers. More network scrubbing won't help; autoscaling GPUs is too slow (minutes).
     2. A BGP path change moves in-flight TCP flows to a different PoP with no state, causing resets. Mitigate with QUIC (Connection IDs plus CID-aware routing), resumable streams (a request ID the client can reattach to, using last-event-id semantics), route-stability practices and consistent hashing. Runner-up "raise timeouts" doesn't address state loss.
     3. Meter: requests/s (edge, cheap), concurrent streams per key (gateway), input and output tokens/min and estimated cost per key (gateway, pre-admission using prompt length plus capped max_tokens), plus global GPU-queue-based load shedding (protects the fleet). Per-key budgets protect fairness, global shedding protects p99.
+
+## Hands-on lab
+
+**Goal:** Simulate anycast spreading an attack and the value of dropping early.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). 
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/edge-and-blast-radius-control.py`. Read it before running and predict the output.
+
+```python
+--8<-- "edge-and-blast-radius-control.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**One site, filtering in the application.** Attack swamps it.
+
+```bash
+python3 labs/edge-and-blast-radius-control.py 1 app
+```
+
+```text
+pops=1 drop_at=app: busiest site at 500% of capacity, good traffic served 20%
+```
+
+#### Experiment 2
+
+**Anycast to eight sites.** The load spreads.
+
+```bash
+python3 labs/edge-and-blast-radius-control.py 8 app
+```
+
+```text
+pops=8 drop_at=app: busiest site at 63% of capacity, good traffic served 100%
+```
+
+#### Experiment 3
+
+**One site, dropping at the NIC (XDP-style).** Rejecting is 50 times cheaper.
+
+```bash
+python3 labs/edge-and-blast-radius-control.py 1 nic
+```
+
+```text
+pops=1 drop_at=nic: busiest site at 34% of capacity, good traffic served 100%
+```
+
+#### Experiment 4
+
+**Both together.**
+
+```bash
+python3 labs/edge-and-blast-radius-control.py 8 nic
+```
+
+```text
+pops=8 drop_at=nic: busiest site at 4% of capacity, good traffic served 100%
+```
+
+### 3. Change it yourself
+
+- Make one site attract 60% of traffic (anycast follows routing, not load).
+- Remove that site and see where its traffic goes.
+- Add false positives: drop 2% of good traffic at the NIC.
+
+### 4. Explain it back
+
+1. Why can anycast not rebalance by load on its own?
+2. What can an XDP filter not inspect cheaply?
+3. What is the blast radius of a bad filter rule pushed to every site?

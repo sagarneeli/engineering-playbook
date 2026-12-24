@@ -51,3 +51,72 @@ kubectl get events --field-selector reason=FailedCreatePodSandBox
     1. Sandbox events, CNI logs, pod IP exhaustion and the pause image pull.
     2. Recreated sandboxes get new IPs. Use a headless Service or StatefulSet DNS names.
     3. The pause image is not mirrored or configured for the runtime.
+
+## Hands-on lab
+
+**Goal:** See that containers in a pod share a network namespace held by another process.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" were also run (Docker 28 where used; their output is not pasted here).
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/kubernetes-internals.py`. Read it before running and predict the output.
+
+```python
+--8<-- "kubernetes-internals.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**With a pause container.** The namespace outlives the app.
+
+```bash
+python3 labs/kubernetes-internals.py pause
+```
+
+```text
+app starts, pod IP 10.0.0.7
+app crashes and restarts, pod IP 10.0.0.7
+```
+
+#### Experiment 2
+
+**Without one (model).** A restart would take the namespace with it.
+
+```bash
+python3 labs/kubernetes-internals.py nopause
+```
+
+```text
+app starts, pod IP 10.0.0.7
+app crashes and restarts, pod IP 10.0.0.8 <- peers now point at nothing
+```
+
+### 3. Change it yourself
+
+This model is deliberately small. The real learning is in the Docker version below.
+
+### 4. Explain it back
+
+1. Which namespaces do containers in a pod share by default?
+2. Why is `localhost` enough between a sidecar and an app?
+3. What happens to the pod if the sandbox itself dies?
+
+### Try it on real tools (optional)
+
+Needs Docker. Build a two-container "pod" by hand:
+
+```bash
+docker run -d --name lab-sandbox redis:7-alpine sleep 600
+docker run -d --name lab-web --network container:lab-sandbox nginxinc/nginx-unprivileged:stable-alpine-slim
+sleep 2
+docker run --rm --network container:lab-sandbox redis:7-alpine sh -c "wget -qO- 127.0.0.1:8080 | head -4; ip -4 addr show eth0"
+docker restart lab-web
+docker run --rm --network container:lab-sandbox redis:7-alpine ip -4 addr show eth0    # same IP
+docker rm -fv lab-web lab-sandbox
+```

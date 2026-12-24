@@ -100,3 +100,106 @@ def count(post): return sum(int(redis.get(f"likes:{post}:{i}") or 0) for i in ra
     1. Replicas do not absorb writes. Profile, batch and remove unused indexes first, then partition or shard.
     2. Each like can land on a different salt, so a per-salt uniqueness check misses it. Derive the salt from the liker's ID or keep a separate uniqueness constraint.
     3. Dedicated shards or index for that tenant with replicas and quotas. Adding shards for everyone does not isolate the hot one.
+
+## Hands-on lab
+
+**Goal:** See what replication and sharding each fix, and why one hot key defeats sharding.
+
+**Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
+
+!!! info "What has been tested"
+    The script and the output below were run on macOS (Apple silicon). 
+
+### 1. Get the script
+
+Clone the repo (`git clone https://github.com/sagarneeli/engineering-playbook && cd engineering-playbook`), or save this as `labs/data-scaling.py`. Read it before running and predict the output.
+
+```python
+--8<-- "data-scaling.py"
+```
+
+### 2. Run the experiments
+
+#### Experiment 1
+
+**Replication, read-heavy.** Four replicas, 5% writes.
+
+```bash
+python3 labs/data-scaling.py capacity 4 1 0.05
+```
+
+```text
+replicas=4 shards=1 writes=5%: max about 34,783 req/s
+```
+
+#### Experiment 2
+
+**Replication, write-heavy.** Same replicas, 50% writes: replicas barely help.
+
+```bash
+python3 labs/data-scaling.py capacity 4 1 0.5
+```
+
+```text
+replicas=4 shards=1 writes=50%: max about 16,000 req/s
+```
+
+#### Experiment 3
+
+**Sharding.** Four shards split the writes too (assuming even keys).
+
+```bash
+python3 labs/data-scaling.py capacity 1 4 0.5
+```
+
+```text
+replicas=1 shards=4 writes=50%: max about 40,000 req/s
+```
+
+#### Experiment 4
+
+**Even keys.** Load is balanced.
+
+```bash
+python3 labs/data-scaling.py load 4 0 1
+```
+
+```text
+shards=4 hot=0% splits=1  per shard=[25112, 24818, 25297, 24773]  max/avg=1.01
+```
+
+#### Experiment 5
+
+**Celebrity key.** 40% of traffic on one key lands on one shard.
+
+```bash
+python3 labs/data-scaling.py load 4 0.4 1
+```
+
+```text
+shards=4 hot=40% splits=1  per shard=[55109, 14952, 15009, 14930]  max/avg=2.20
+```
+
+#### Experiment 6
+
+**Key splitting.** The hot key becomes 16 sub-keys. Better, and reads now have to gather from all of them.
+
+```bash
+python3 labs/data-scaling.py load 4 0.4 16
+```
+
+```text
+shards=4 hot=40% splits=16  per shard=[27573, 19945, 22651, 29831]  max/avg=1.19
+```
+
+### 3. Change it yourself
+
+- Find the smallest `splits` that gets max/avg below 1.2.
+- Add shards (8, 16) with `splits=1`. Does the hot shard improve?
+- Model a cache in front of the hot key that absorbs 90% of its reads.
+
+### 4. Explain it back
+
+1. Why do replicas not add write capacity?
+2. What does splitting a key cost on the read path?
+3. How would you detect a hot key in production?
