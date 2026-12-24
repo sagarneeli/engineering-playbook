@@ -1,0 +1,190 @@
+# Distributed Data and Load
+
+## Consistent hashing
+
+- **Source:** [Consistent Hashing Explained](https://www.youtube.com/shorts/AIuZExZFHNU)
+- **Source Claims:** With id mod N, adding a shard moves almost all data. On a hash ring, a key belongs to the first shard clockwise, so a new shard takes only one arc.
+
+**Under-the-Hood Mechanics**
+
+- With random placement, a new node takes about 1/N of keys. Virtual nodes (many points per server) even out load; the Short omits them.
+- Alternatives: rendezvous hashing, and fixed hash slots as in Redis Cluster.
+
+**AI / Applied AI Production Mapping**
+
+- Route sessions to model replicas by prefix hash so KV cache is reused; bound the load so a popular prefix does not pin one replica.
+
+**Diagram**
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  K1["① hash key to ring position"]
+  W["② walk clockwise"]
+  N["③ first node owns it"]
+  ADD["④ add node: one arc moves"]
+  H["few points: uneven load"]
+  K1 --> W --> N
+  ADD --> N
+  N -.-> H
+  classDef ctrl fill:#dbeafe,stroke:#3b82f6,color:#111
+  classDef data fill:#dcfce7,stroke:#22c55e,color:#111
+  classDef err fill:#fee2e2,stroke:#ef4444,color:#111
+  class W,ADD ctrl
+  class K1,N data
+  class H err
+```
+
+**Production Config / Debugging**
+```python
+import bisect, hashlib
+h = lambda s: int(hashlib.md5(s.encode()).hexdigest(), 16)
+ring = sorted((h(f"{n}#{v}"), n) for n in ["a","b","c"] for v in range(100))
+def owner(k): return ring[bisect.bisect(ring, (h(k), "")) % len(ring)][1]
+```
+
+**Staff-Level Trade-Offs and Pitfalls**
+
+- Moving fewer keys still needs a migration plan and dual reads.
+
+## CAP theorem
+
+- **Source:** [What is CAP Theorem in System Design?](https://www.youtube.com/shorts/HTaKhMv_ZYU)
+- **Source Claims:** Partitions are not optional, so during one you choose: keep answering and risk divergence (likes), or refuse until agreement (balances).
+
+**Under-the-Hood Mechanics**
+
+- CAP speaks only about partitions; latency against consistency in normal operation is the other daily trade (PACELC).
+- Quorums with R + W > N overlap reads and writes, but need more care than that for linearizability.
+
+**AI / Applied AI Production Mapping**
+
+- Usage counters and conversation history can be eventually consistent; spend limits and permission revocation usually should not be.
+
+**Diagram**
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  P["① network partition"]
+  Q["② which data?"]
+  AP["③ likes: answer, reconcile later"]
+  CP["③ money: refuse until agreed"]
+  P --> Q
+  Q --> AP
+  Q --> CP
+  classDef ctrl fill:#dbeafe,stroke:#3b82f6,color:#111
+  classDef data fill:#dcfce7,stroke:#22c55e,color:#111
+  classDef err fill:#fee2e2,stroke:#ef4444,color:#111
+  class Q ctrl
+  class AP,CP data
+  class P err
+```
+
+**Production Config / Debugging**
+```sql
+-- Postgres: wait for a standby before acknowledging
+ALTER SYSTEM SET synchronous_standby_names = 'ANY 1 (r1, r2)';
+SET synchronous_commit = 'remote_apply';
+```
+
+**Staff-Level Trade-Offs and Pitfalls**
+
+- Choose per operation, not per system.
+
+## Postgres connection exhaustion
+
+- **Source:** [Postgres Hit the Connection Limit. Now What?](https://www.youtube.com/shorts/-C_EKxhwYew)
+- **Source Claims:** Each connection is a process, so raising the limit is not the first fix. Autoscaling plus pools growing to 20 can exceed 200. pg_stat_activity showed sessions idle in transaction while waiting on a payment provider. Kill them, set the timeout, never hold a connection across a slow call, and add PgBouncer.
+
+**Under-the-Hood Mechanics**
+
+- Total demand is replicas x max pool; size it against the autoscaler maximum.
+- PgBouncer transaction mode breaks session state such as session-level SET and advisory locks.
+
+**AI / Applied AI Production Mapping**
+
+- The same bug is holding a transaction open during an LLM call, which lasts far longer than a payment call.
+
+**Diagram**
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  APP["① replicas x pool size"]
+  BO["② PgBouncer queue"]
+  DB["③ few real connections"]
+  BAD["idle in transaction during slow call"]
+  APP --> BO --> DB
+  APP -.-> BAD -.-> DB
+  classDef ctrl fill:#dbeafe,stroke:#3b82f6,color:#111
+  classDef data fill:#dcfce7,stroke:#22c55e,color:#111
+  classDef err fill:#fee2e2,stroke:#ef4444,color:#111
+  class BO ctrl
+  class APP,DB data
+  class BAD err
+```
+
+**Production Config / Debugging**
+```sql
+SELECT state, count(*), max(now()-xact_start) FROM pg_stat_activity GROUP BY state;
+ALTER SYSTEM SET idle_in_transaction_session_timeout = '10s';
+SELECT pg_reload_conf();
+```
+
+**Staff-Level Trade-Offs and Pitfalls**
+
+- A queue in the pooler still needs a timeout so requests fail fast.
+
+## Retry storms against a fixed-rate dependency
+
+- **Source:** [System Design: Defeating the SMS Retry Storm](https://www.youtube.com/shorts/awU76_QDa34)
+- **Source Claims:** The provider takes about 100 texts per second. After an outage, 1,000 per second arrive. Rejecting makes users tap again (toward 5,000); queueing delivers codes too late. The Short leaves a third option open: collapsing duplicate requests.
+
+**Under-the-Hood Mechanics**
+
+- A workable design (mine): dedupe per phone, admit at the provider rate, drop queued items older than their usefulness, and tell clients when to retry with jitter.
+
+**AI / Applied AI Production Mapping**
+
+- LLM APIs have the same shape: fixed token-per-minute limits, expensive retries and users who resubmit.
+
+**Diagram**
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  U["① requests"]
+  D["② dedupe per phone"]
+  Q["③ queue with deadline"]
+  L["④ rate limiter 100 per second"]
+  P["⑤ SMS provider"]
+  X["expired or full: 429 with Retry-After"]
+  U --> D --> Q --> L --> P
+  Q -.-> X
+  classDef ctrl fill:#dbeafe,stroke:#3b82f6,color:#111
+  classDef data fill:#dcfce7,stroke:#22c55e,color:#111
+  classDef err fill:#fee2e2,stroke:#ef4444,color:#111
+  class D,L ctrl
+  class U,Q,P data
+  class X err
+```
+
+**Production Config / Debugging**
+```python
+delay = random.uniform(0, min(cap, base * 2 ** attempt))   # full jitter
+if not redis.set(f"otp:pending:{phone}", 1, nx=True, ex=60):
+    return "already sent, check your phone"
+```
+
+**Staff-Level Trade-Offs and Pitfalls**
+
+- Retry at one layer only; retries multiply across layers.
+
+## Quiz
+
+1. You add one replica and prefix-cache hit rate collapses. Why, and fix?
+2. During a partition between regions, what do you do with API spend limits?
+3. The provider recovers from an outage and immediately falls over again. What is happening?
+
+??? success "Answer key (try the quiz first)"
+
+    1. Modulo routing remapped most sessions. Use consistent hashing with bounded load.
+    2. Fail closed or grant each region a small pre-allocated budget, which bounds overspend. Full availability with a shared limit permits double spend.
+    3. A backlog plus synchronised retries. Admit gradually, add jitter, drop expired work.

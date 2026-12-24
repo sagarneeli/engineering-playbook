@@ -1,0 +1,24 @@
+site_name: Engineering Playbook
+site_url: https://sagarneeli.github.io/engineering-playbook/
+repo_url: https://github.com/sagarneeli/engineering-playbook
+theme:
+  name: material
+  features: [navigation.instant, navigation.top, search.suggest, search.highlight, content.code.copy]
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle: { icon: material/weather-night, name: Dark mode }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle: { icon: material/weather-sunny, name: Light mode }
+plugins: [search, awesome-pages]
+markdown_extensions:
+  - admonition
+  - tables
+  - toc: { permalink: true }
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format

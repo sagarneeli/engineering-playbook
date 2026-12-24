@@ -1,0 +1,158 @@
+# Context, Sampling and Scheduling
+
+## Context window budget
+
+- **Source:** [What Is a Context Window?](https://www.youtube.com/shorts/zkf1BMXvqF0)
+- **Source Claims:** System instructions, history, the new message and the output share one hard limit. The Short lists sizes from 4,096 tokens (GPT-3.5) to 1 million (Gemini 1.5 Pro); those examples are older models, so check current limits.
+
+**Under-the-Hood Mechanics**
+
+- Reserve output space. Attention and KV memory grow with length, and long contexts can lower recall of details.
+
+**AI / Applied AI Production Mapping**
+
+- Budget per source (system, retrieval, history, output), then trim or summarise history.
+
+**Diagram**
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  B["① token budget"]
+  SY["② system"]
+  R["③ retrieved"]
+  H["④ history"]
+  O["⑤ reserved output"]
+  X["over limit: error or truncation"]
+  B --> SY --> R --> H --> O
+  H -.-> X
+  classDef ctrl fill:#dbeafe,stroke:#3b82f6,color:#111
+  classDef data fill:#dcfce7,stroke:#22c55e,color:#111
+  classDef err fill:#fee2e2,stroke:#ef4444,color:#111
+  class B ctrl
+  class SY,R,H,O data
+  class X err
+```
+
+**Production Config / Debugging**
+```python
+def fit(system, chunks, history, limit, out=1024):
+    room = limit - out - n_tokens(system)
+    while history and n_tokens(history) + n_tokens(chunks) > room:
+        history.pop(0)          # oldest turn first
+    assert n_tokens(chunks) <= room, "retrieval alone exceeds budget"
+    return system, chunks, history
+```
+
+**Staff-Level Trade-Offs and Pitfalls**
+
+- Dropping old turns breaks prompt-cache prefixes; compact in larger steps.
+
+## Sampling settings
+
+- **Source:** [6 LLM settings every AI Developer needs to know](https://www.youtube.com/shorts/tbNCwO6qQE0)
+- **Source Claims:** Temperature controls randomness, top-p keeps the smallest set of tokens reaching a cumulative probability, top-k a fixed number, stop sequences end output, and frequency and presence penalties discourage repetition. Lock these down for constrained agents.
+
+**Under-the-Hood Mechanics**
+
+- Frequency penalty grows with how often a token appeared; presence penalty applies once it has appeared.
+- Temperature 0 does not guarantee identical output on batched GPU serving.
+
+**AI / Applied AI Production Mapping**
+
+- Use low temperature and schema-constrained output for tool calls. Providers differ in which settings they accept.
+
+**Diagram**
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  L["① logits"]
+  P["② penalties"]
+  T["③ temperature"]
+  K1["④ top-k and top-p filter"]
+  S["⑤ sample"]
+  E["⑥ stop sequence check"]
+  L --> P --> T --> K1 --> S --> E
+  E -->|"continue"| L
+  classDef ctrl fill:#dbeafe,stroke:#3b82f6,color:#111
+  classDef data fill:#dcfce7,stroke:#22c55e,color:#111
+  classDef err fill:#fee2e2,stroke:#ef4444,color:#111
+  class P,T,K1 ctrl
+  class L,S,E data
+```
+
+**Production Config / Debugging**
+```json
+{ "temperature": 0, "top_p": 1, "stop": ["\n\nCustomer:"], "max_tokens": 200 }
+```
+
+**Staff-Level Trade-Offs and Pitfalls**
+
+- Penalties can corrupt code and JSON, where repetition is correct.
+
+## Volcano: batch and gang scheduling
+
+- **Source:** [Volcano - Advanced Batch Scheduling for Kubernetes](https://www.youtube.com/shorts/h7aZQjL4i_A)
+- **Source Claims:** A Kubernetes batch scheduler with gang scheduling, queues with fair share, topology awareness, preemption and backfill. The Short cites up to 1,000 pods per second and up to 40% better utilisation; those are promotional figures I have not verified.
+
+**Under-the-Hood Mechanics**
+
+- Gang scheduling places all pods of a group or none, preventing two jobs from each holding half the GPUs.
+
+**AI / Applied AI Production Mapping**
+
+- Distributed training and multi-node inference need it; single-pod serving usually does not. Kueue is an alternative that does admission queueing.
+
+**Diagram**
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  J["① job: 8 GPU pods"]
+  Q["② queue with share"]
+  G["③ gang check: all 8 fit?"]
+  B["④ bind all"]
+  W["wait, backfill smaller jobs"]
+  J --> Q --> G
+  G -->|"yes"| B
+  G -.->|"no"| W
+  classDef ctrl fill:#dbeafe,stroke:#3b82f6,color:#111
+  classDef data fill:#dcfce7,stroke:#22c55e,color:#111
+  classDef err fill:#fee2e2,stroke:#ef4444,color:#111
+  class Q,G ctrl
+  class J,B data
+  class W err
+```
+
+**Production Config / Debugging**
+```yaml
+apiVersion: batch.volcano.sh/v1alpha1
+kind: Job
+metadata: { name: train }
+spec:
+  schedulerName: volcano
+  minAvailable: 8
+  queue: ml
+  tasks:
+  - name: worker
+    replicas: 8
+    template:
+      spec:
+        restartPolicy: Never
+        containers:
+        - { name: t, image: registry.example.com/train:1, resources: { limits: { nvidia.com/gpu: 1 } } }
+```
+
+**Staff-Level Trade-Offs and Pitfalls**
+
+- Backfill can starve large jobs; set priorities and reservations.
+
+## Quiz
+
+1. A long chat starts ignoring its system rules or erroring. What budget policy do you add?
+2. A tool-calling agent emits invalid JSON now and then. Which settings and controls do you change?
+3. Two 8-GPU jobs on a 12-GPU cluster are both stuck. Why, and what fixes it?
+
+??? success "Answer key (try the quiz first)"
+
+    1. Reserve output, cap retrieval, summarise old turns and keep system text pinned. Just buying a larger window raises cost and only delays it.
+    2. Schema-constrained decoding, low temperature, no repetition penalties, validate and retry. Temperature alone does not guarantee valid JSON.
+    3. Each holds part of its pods and waits for the rest. Gang scheduling admits a whole job or none.

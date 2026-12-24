@@ -1,0 +1,154 @@
+# Traffic, Quotas and Scale
+
+## Layered rate limits
+
+- **Source:** [Why Claude Uses 3 Different Rate Limits?](https://www.youtube.com/shorts/uWzX8Jc9tO8)
+- **Source Claims:** Per the Short: per-minute API limits stop bursts from scripts, a rolling 5-hour window stops one user compressing a week into a peak, and a 7-day limit stops steady round-the-clock use or account sharing. Per-user window start times spread resets.
+
+**Under-the-Hood Mechanics**
+
+- Each window catches an abuse shape the others cannot. Token bucket gives burst plus refill; sliding windows avoid boundary spikes of fixed windows.
+
+**AI / Applied AI Production Mapping**
+
+- Meter tokens and estimated GPU cost, not requests. Reserve on admission, reconcile after generation.
+
+**Diagram**
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  R["① request with token estimate"]
+  A["② per minute bucket"]
+  B["③ rolling hours"]
+  C1["④ weekly"]
+  M["⑤ model"]
+  X["429 with reset time"]
+  R --> A --> B --> C1 --> M
+  A -.-> X
+  B -.-> X
+  C1 -.-> X
+  classDef ctrl fill:#dbeafe,stroke:#3b82f6,color:#111
+  classDef data fill:#dcfce7,stroke:#22c55e,color:#111
+  classDef err fill:#fee2e2,stroke:#ef4444,color:#111
+  class A,B,C1 ctrl
+  class R,M data
+  class X err
+```
+
+**Production Config / Debugging**
+```lua
+-- atomic token bucket in Redis
+local t = redis.call('TIME'); local now = t[1] + t[2]/1e6
+local b = redis.call('HMGET', KEYS[1], 'tok', 'ts')
+local cap, rate, cost = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3])
+local tok = math.min(cap, (tonumber(b[1]) or cap) + (now - (tonumber(b[2]) or now))*rate)
+if tok < cost then return 0 end
+redis.call('HSET', KEYS[1], 'tok', tok - cost, 'ts', now); redis.call('EXPIRE', KEYS[1], math.ceil(cap/rate))
+return 1
+```
+
+**Staff-Level Trade-Offs and Pitfalls**
+
+- Decide fail-open or fail-closed when the limiter store is down.
+
+## Serving a very large chat product
+
+- **Source:** [How ChatGPT Handles 900 Million Users](https://www.youtube.com/shorts/fVLmyuCEEy8)
+- **Source Claims:** As reported by the Short: a global router picks a region by location, capacity and hardware; app servers check auth and limits; one Postgres primary with about 50 read replicas; cache with a per-key lock on miss; an inference scheduler weighing cluster load, conversation length and where prior computation lives; batching, multi-GPU and streaming; limits at four layers.
+
+**Under-the-Hood Mechanics**
+
+- Request coalescing turns a thousand misses into one query. A single writer stays viable while writes are small relative to reads.
+
+**AI / Applied AI Production Mapping**
+
+- Cache-aware, load-aware scheduling is the key idea: round robin destroys prefix reuse. Kubernetes Gateway API Inference Extension and llm-d address this.
+
+**Diagram**
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  G["① global router"]
+  APP["② app servers: auth, quota"]
+  CA["③ cache with miss lock"]
+  DB["④ replicas and one primary"]
+  SC["⑤ inference scheduler"]
+  GPU["⑥ GPU cluster batch"]
+  S["⑦ stream tokens"]
+  H["sticky routing creates hot cluster"]
+  G --> APP --> CA --> DB
+  APP --> SC --> GPU --> S
+  SC -.-> H
+  classDef ctrl fill:#dbeafe,stroke:#3b82f6,color:#111
+  classDef data fill:#dcfce7,stroke:#22c55e,color:#111
+  classDef err fill:#fee2e2,stroke:#ef4444,color:#111
+  class G,SC ctrl
+  class APP,CA,DB,GPU,S data
+  class H err
+```
+
+**Production Config / Debugging**
+```go
+// request coalescing per process
+v, err, _ := group.Do(key, func() (any, error) { return loadFromDB(ctx, key) })  // golang.org/x/sync/singleflight
+```
+
+**Staff-Level Trade-Offs and Pitfalls**
+
+- Affinity versus balance: cap load before honouring cache locality. Replica lag breaks read-your-writes.
+
+## NGINX vs HAProxy
+
+- **Source:** [NGINX vs HAProxy: Which Load Balancer Should You Use?](https://www.youtube.com/shorts/0tcV5uKaGo4)
+- **Source Claims:** NGINX is a web server and load balancer that can serve static content itself. HAProxy is only a load balancer, with active health checks (every 2 s by default) and a stats page in the free version; open-source NGINX detects failures passively.
+
+**Under-the-Hood Mechanics**
+
+- Passive checks learn from failed user requests; active checks find failures first. A check must test what matters, not just an open port.
+
+**AI / Applied AI Production Mapping**
+
+- For model servers, prefer least-connections or queue-aware balancing over round robin, raise read timeouts for long streams and disable buffering.
+
+**Diagram**
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  C1["① client"]
+  LB["② load balancer"]
+  H1["③ replica 1"]
+  H2["④ replica 2 loading weights"]
+  C1 --> LB --> H1
+  LB -.->|"health check fails, removed"| H2
+  classDef ctrl fill:#dbeafe,stroke:#3b82f6,color:#111
+  classDef data fill:#dcfce7,stroke:#22c55e,color:#111
+  classDef err fill:#fee2e2,stroke:#ef4444,color:#111
+  class LB ctrl
+  class C1,H1 data
+  class H2 err
+```
+
+**Production Config / Debugging**
+```text
+backend llm
+  balance leastconn
+  option httpchk GET /health
+  timeout server 10m
+  server a 10.0.0.1:8000 check inter 2s fall 3 rise 2
+```
+
+**Staff-Level Trade-Offs and Pitfalls**
+
+- Aggressive checks plus a shared dependency can eject every backend at once.
+
+## Quiz
+
+1. One customer's agents run all night within per-minute limits and starve others at peak. What do you add?
+2. Round-robin across 6 replicas gives a 15% prefix cache hit rate. What do you change, and what can go wrong?
+3. All backends are marked down during a brief database blip. Why?
+
+??? success "Answer key (try the quiz first)"
+
+    1. Longer-window token budgets plus per-tenant fair scheduling and priority. Lowering the per-minute limit hurts normal users first.
+    2. Prefix-aware or session-affinity routing with a load cap. Without the cap a popular prefix makes a hot replica.
+    3. The health check depends on the database, so a shared blip fails them all. Keep liveness and routing checks local, and fail open when all are unhealthy.

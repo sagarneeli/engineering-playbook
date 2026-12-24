@@ -1,0 +1,8 @@
+nav:
+  - index.md
+  - ai-and-llm
+  - kubernetes-and-reliability
+  - networking-and-delivery
+  - data-and-distributed-systems
+  - security-and-observability
+  - ...
