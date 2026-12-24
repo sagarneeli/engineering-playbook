@@ -1,0 +1,5 @@
+.md-grid { max-width: 90rem; } /* more room for diagrams on big screens */
+.md-typeset .diagram-box.fit svg { max-width: 100%; height: auto; }
+.diagram-box { background: #fff; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 1em 0; }
+/* natural size so labels stay readable; .md-typeset otherwise shrinks every svg to the column */
+.md-typeset .diagram-box svg { display: block; margin: 0 auto; max-width: none; }

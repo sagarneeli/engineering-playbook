@@ -12,6 +12,10 @@ theme:
       scheme: slate
       toggle: { icon: material/weather-sunny, name: Light mode }
 plugins: [search, awesome-pages]
+extra_javascript:
+  - https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js
+  - assets/diagrams.js
+extra_css: [assets/diagrams.css]
 markdown_extensions:
   - admonition
   - tables
@@ -20,5 +24,5 @@ markdown_extensions:
   - pymdownx.superfences:
       custom_fences:
         - name: mermaid
-          class: mermaid
+          class: diagram
           format: !!python/name:pymdownx.superfences.fence_code_format
