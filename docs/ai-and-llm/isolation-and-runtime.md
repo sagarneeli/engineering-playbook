@@ -5,6 +5,105 @@
 - **Source:** [Why Docker Made Such Big Changes?](https://www.youtube.com/shorts/PQhAAZO6D4M)
 - **Source Claims:** A coding agent in a container read a host secrets file via the mounted Docker socket. Containers share the host kernel. Docker Sandboxes puts the agent in a microVM with its own kernel and Docker engine. API keys stay on the host. A host-side proxy injects them into outbound requests and blocks non-allowlisted destinations.
 
+### Start here: what problem is this?
+
+A coding agent is a program that asks a model what to do next and then **runs the answer**: shell commands, package installs, tests. You did not write those commands and you cannot review each one. So the question is not "will the agent behave?" but "what can it reach when it does not?"
+
+Three things can make it misbehave:
+
+| Cause | Example |
+|---|---|
+| Model mistake | Deletes the wrong directory while "cleaning up" |
+| Prompt injection | A README or web page tells the agent to upload your credentials |
+| Malicious dependency | An install script runs during a package install |
+
+### What a container actually isolates
+
+A container is an ordinary process with restrictions applied by the **host's** kernel.
+
+| Mechanism | What it limits | What it does not do |
+|---|---|---|
+| Namespaces | What the process can *see*: other processes, mounts, network | Give it a separate kernel |
+| cgroups | How much CPU, memory and how many processes it can *use* | Limit what it can read |
+| Capabilities | Which root powers it holds | Protect files you mounted into it |
+| seccomp | Which system calls it may make | Fix bugs in the calls still allowed |
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  subgraph C["Containers: one shared kernel"]
+    direction TB
+    A1["Agent container"]
+    A2["Your database container"]
+    K1["Host kernel"]
+    A1 --> K1
+    A2 --> K1
+  end
+  subgraph V["microVM: a kernel of its own"]
+    direction TB
+    A3["Agent process"]
+    G["Guest kernel"]
+    H["Hypervisor"]
+    K2["Host kernel"]
+    A3 --> G --> H --> K2
+  end
+  classDef ctrl fill:#dbeafe,stroke:#3b82f6,color:#111
+  classDef data fill:#dcfce7,stroke:#22c55e,color:#111
+  classDef err fill:#fee2e2,stroke:#ef4444,color:#111
+  class A1,A3 err
+  class A2 data
+  class K1,K2,G,H ctrl
+```
+
+With containers, one kernel bug reachable by an allowed system call affects everything on the machine. With a microVM, the attacker has to get through the guest kernel **and** the hypervisor.
+
+### The escape, step by step
+
+The video's story is an agent in a container reading a secrets file on the host. No kernel bug was needed, only the Docker socket.
+
+The Docker CLI does not create containers itself. It sends requests to a background service, the **Docker daemon**, which has root on the host. The socket file `/var/run/docker.sock` is how requests reach it. Agents often get this socket mounted so they can build and test images.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+sequenceDiagram
+  participant A as Agent in a container
+  participant S as docker.sock
+  participant D as Docker daemon, root on host
+  participant N as New container
+  participant F as Host secrets file
+  Note over A,F: the agent cannot see the file from its own container
+  A->>S: ① create a container and mount the host folder
+  S->>D: ② request arrives, no check on who is asking
+  D->>N: ③ daemon creates it, because that is its job
+  N->>F: ④ reads the file through the mount
+  N-->>A: ⑤ contents returned to the agent
+```
+
+Nothing was "broken into". Every step is the system working as designed, which is why scanning for vulnerabilities does not find it.
+
+### The redesign: move the boundary, keep the key outside
+
+Two separate ideas do two separate jobs. Do not mix them up.
+
+| Idea | Stops | Does not stop |
+|---|---|---|
+| microVM with its own Docker engine | Reaching host files and host containers | Misusing whatever network access it has |
+| Host-side proxy that adds API keys | Stealing the key | Using the key through the proxy |
+| Proxy allowlist | Sending data to unknown sites | Sending data to an allowed site |
+
+Follow one API call. The agent sends a request **without** a key. The proxy checks the destination. If it is allowed, the proxy adds the `Authorization` header and forwards it. The response comes back to the agent. A full dump of the sandbox's memory and disk would not contain the key.
+
+### Choosing a level of isolation
+
+| Option | Boundary | Start-up | Fits |
+|---|---|---|---|
+| Hardened container | Host kernel plus filters | Fastest | Code you wrote and reviewed |
+| gVisor | A user-space kernel answers most system calls | Fast | Untrusted code, modest I/O |
+| microVM (Firecracker, Kata) | Hardware virtualisation | Slower, needs a guest kernel | Untrusted code that needs full Linux |
+| Separate machine | Physical | Slowest | Highest-risk or regulated tenants |
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - A container is namespaces (pid, mnt, net, user) plus cgroups plus seccomp and LSM filters. It is not a security boundary against the kernel: every syscall hits the *host* kernel's attack surface.
@@ -95,6 +194,79 @@ kubectl exec agent-tool-runner -- uname -r ; kubectl get node <n> -o jsonpath='{
 
 - **Source:** [What is Agent Substrate?](https://www.youtube.com/shorts/cEMsSZvNmiE)
 - **Source Claims:** Agents spend roughly 90–95% of a session waiting (model calls, human approval), so one pod per agent wastes capacity. Deleting the pod loses in-memory state and a cold restart can take 20+ s. Substrate runs on Kubernetes with a smaller pool of long-lived worker pods, each hosting multiple gVisor-sandboxed "actors" (sessions). Idle actors are checkpointed (memory and files) to storage. A router holds the incoming message, a controller picks a worker, state is restored and the agent resumes in under 500 ms. Claimed: ~10× more agents per hardware, ~250 sessions on 8 pods.
+
+### Start here: why one pod per agent is wasteful
+
+Picture one session, minute by minute:
+
+| Phase | Time | CPU needed | Memory held |
+|---|---|---|---|
+| Read the ticket, run a search | 5 s | Yes | Yes |
+| Wait for the model | 20 s | No | Yes |
+| Run tests | 30 s | Yes | Yes |
+| Wait for a person to approve | 10 min | No | Yes |
+
+The pod holds its memory reservation the whole time. The video puts the waiting share at about 90 to 95%.
+
+The two obvious fixes both fail:
+
+- **Keep the pod running:** you pay for idle capacity.
+- **Delete the pod and recreate it later:** the in-memory state is gone, and the video puts a cold start at 20 seconds or more.
+
+The way out is a third option: **save the session, free the slot, restore it when something happens.**
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  subgraph B["One pod per session"]
+    direction TB
+    P1["Pod: session 1, waiting"]
+    P2["Pod: session 2, waiting"]
+    P3["Pod: session 3, working"]
+    P4["Pod: session 4, waiting"]
+  end
+  subgraph S["Shared workers"]
+    direction TB
+    W["Worker pod: only active sessions occupy it"]
+    ST["Storage: sleeping sessions as snapshots"]
+    W -->|"① session goes idle: save"| ST
+    ST -->|"② event arrives: restore"| W
+  end
+  classDef ctrl fill:#dbeafe,stroke:#3b82f6,color:#111
+  classDef data fill:#dcfce7,stroke:#22c55e,color:#111
+  classDef err fill:#fee2e2,stroke:#ef4444,color:#111
+  class P1,P2,P4 err
+  class P3,W data
+  class ST ctrl
+```
+
+### The life of one session
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+stateDiagram-v2
+  [*] --> Running
+  Running --> Suspending : ① waiting on model or human
+  Suspending --> Asleep : ② memory and files saved
+  Asleep --> Restoring : ③ message arrives and is held
+  Restoring --> Running : ④ state restored, message delivered
+  Restoring --> ColdStart : restore fails
+  ColdStart --> Running : slower, in-memory state lost
+```
+
+### A worked capacity estimate
+
+These are illustrative numbers, not measurements. Say you have 1,000 open sessions, each needs 1 GiB, and each is active 8% of the time.
+
+| Design | Sessions in memory | Memory needed |
+|---|---|---|
+| One pod per session | 1,000 | 1,000 GiB |
+| Suspend when idle, average | about 80 | about 80 GiB |
+| Suspend when idle, with room for 3x bursts | about 240 | about 240 GiB |
+
+The saving depends on the burst headroom you keep. If every session wakes at once, after an outage or a batch of approvals, you need a queue. Snapshot storage and restore bandwidth are the new costs.
+
+### Going deeper
 
 **Under-the-Hood Mechanics** *(elaboration; the Short does not give implementation details)*
 
