@@ -5,6 +5,34 @@
 - **Source:** [How Database Indexing Works (see also: B-Tree vs B+ Tree)](https://www.youtube.com/shorts/b3bBGEzi4lg)
 - **Source Claims:** An index is a sorted copy of a column with row pointers, searched through a tree; a few levels cover 10 million rows. Every index must be maintained on write and pages split when full. A B tree keeps data in every node; a B+ tree keeps data in linked leaves, which makes ranges cheap and fan-out larger. Postgres and MySQL "B-tree" indexes are essentially B+ trees. Second source: [B-Tree vs B+ Tree](https://www.youtube.com/shorts/_2WPVe4dw_8).
 
+### Start here
+
+Without an index, finding one email among 10 million rows means reading them all. An index is a **sorted copy** of that column with pointers back to the rows, arranged as a tree.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  R["root: below m, or m and above?"] --> L["inner: a to f, g to l"]
+  R --> Q["inner: m to s, t to z"]
+  L --> A["leaf: a to f, row pointers"]
+  L --> B["leaf: g to l"]
+  Q --> C["leaf: m to s"]
+  Q --> D["leaf: t to z"]
+```
+
+In a B+ tree each leaf also links to the next one, so a range scan walks sideways without going back up.
+
+**Why so shallow.** Each node is a disk page holding hundreds of keys. With 200 per page, three levels reach 8 million entries. So a lookup reads a few pages instead of hundreds of thousands.
+
+| | B tree | B+ tree |
+|---|---|---|
+| Row data | In every node | Only via leaves |
+| Range query | Walk up and down | Follow leaf links |
+
+**The price:** each insert or update must also change every affected index. Add indexes for queries you run, and check the plan with `EXPLAIN`.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Cost is page reads, not comparisons; upper levels are usually cached, so leaf and heap fetches dominate.
@@ -51,6 +79,30 @@ SELECT relname, indexrelname, idx_scan FROM pg_stat_user_indexes ORDER BY idx_sc
 
 - **Source:** [What Is a Bloom Filter?](https://www.youtube.com/shorts/ZSFSA1Tx6lk)
 - **Source Claims:** A bit array plus several hashes. Any zero bit means definitely absent; all ones means maybe present, so check the database. About 5 billion bits (about 600 MB) covers 500 million usernames.
+
+### Start here
+
+"Is this username taken?" asked millions of times usually ends in "no", and each "no" still costs a database lookup. A **Bloom filter** answers "definitely not" from memory.
+
+Ten bits, two hashes. Adding *alice* sets bits 2 and 7. Adding *bob* sets 4 and 7.
+
+| Check | Bits | All set? | Answer |
+|---|---|---|---|
+| alice | 2, 7 | yes | maybe, look it up |
+| carol | 1, 4 | no | definitely not |
+| dave | 2, 4 | yes | maybe (a false positive) |
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  Q["① is carol taken?"] --> F{"② any bit zero?"}
+  F -->|"yes"| N["③ free, no database call"]
+  F -->|"no"| DB["④ check the database"]
+```
+
+It never says "no" for something that was added, because bits are only ever set. For the same reason a plain filter cannot delete. About 10 bits per item gives roughly 1% false positives.
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 
@@ -99,6 +151,27 @@ redis-cli BF.EXISTS usernames alan
 
 - **Source:** [How Do You Recover 10 Million Deleted Users!](https://www.youtube.com/shorts/cb5SlJOBBOQ)
 - **Source Claims:** Roll back if uncommitted. Otherwise restore last night's backup to a new server, replay the WAL or binlog to just before the delete, export only the affected tables and re-insert, parents first. Log archiving must have been on beforehand.
+
+### Start here
+
+Someone runs `DELETE FROM orders` without a WHERE clause, and it commits. Replicas copy it at once, so **replication is not a backup**.
+
+You need two things prepared earlier: a full backup, and the log of every change since.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  B["① backup at 02:00"] --> W["② replay log 02:00 to 14:59:59"]
+  W --> S["③ separate recovery server"]
+  X["delete at 15:00"] -.->|"stop before this"| W
+  S --> E["④ export lost rows"] --> P["⑤ insert into production"]
+```
+
+**Why a separate server.** Restoring over production would also throw away every good order placed after 15:00.
+
+**Order of reinsertion.** Parents before children: customers, then orders, then order lines, or foreign keys reject them. Find the exact time or transaction of the delete in the logs first. Practise this before you need it.
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 

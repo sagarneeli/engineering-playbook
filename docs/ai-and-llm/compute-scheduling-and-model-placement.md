@@ -5,6 +5,32 @@
 - **Source:** [Docker Compose vs Kubernetes](https://www.youtube.com/shorts/-57bxT5-ho4)
 - **Source Claims:** Compose creates containers on one Docker engine with a private network and service-name DNS, and restart policies restart crashed containers, but a dead server takes everything down. Kubernetes runs across nodes, maintains a replica count, load-balances via Services, reschedules after node loss if there is room, and does rolling updates. Compose is enough if one server and some downtime are acceptable.
 
+### Start here
+
+Both tools run several containers from a YAML file. The difference is **what happens after they start**.
+
+Compose says "create these". Kubernetes says "keep this true". A controller compares the wanted state with the actual state, again and again, and acts on the difference.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  D["① desired: 3 replicas"] --> C["② controller compares"]
+  A["③ actual: 2 running"] --> C
+  C -->|"④ create 1"| S["⑤ scheduler picks a node with room"]
+  S --> A
+```
+
+| Failure | Compose | Kubernetes |
+|---|---|---|
+| Container crashes | Restarted by policy | Restarted |
+| Whole server dies | Down until you act | Replicas recreated elsewhere |
+| New version | Recreate containers | Rolling update |
+| Traffic rises | Scale by hand on one box | Autoscaler across nodes |
+
+**Choosing.** A side project or internal tool that tolerates an hour of downtime does not need a control plane you must also upgrade and secure. Note the condition on rescheduling: if the other nodes have no free GPU, the pod stays Pending.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Compose is one-shot: the CLI talks to one daemon. Nothing continuously compares desired vs. actual state beyond the engine's restart policy.
@@ -60,6 +86,34 @@ readinessProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 5 }
 
 - **Source:** [How Large AI Models Run Across Multiple GPUs](https://www.youtube.com/shorts/7w_S6bERWCw)
 - **Source Claims:** A 200B-weight model at 2 bytes is 400 GB and does not fit one 80 GB H100. Tensor parallelism (TP) slices every layer across GPUs, which exchange results at every layer. Pipeline parallelism (PP) gives each GPU group a run of layers and passes the output once. Combine them: TP inside a server over direct GPU wires, PP across servers over the network. If a model fits one GPU, keep it there.
+
+### Start here
+
+A model is a stack of layers, and each layer is a large table of numbers. When the stack does not fit on one GPU you can cut it two ways.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  subgraph TP["Tensor parallel: cut across every layer"]
+    direction LR
+    G1["GPU 1: left half of all layers"] <-->|"exchange at every layer"| G2["GPU 2: right half"]
+  end
+  subgraph PP["Pipeline parallel: cut between layers"]
+    direction LR
+    P1["GPU 1: layers 1 to 40"] -->|"pass output once"| P2["GPU 2: layers 41 to 80"]
+  end
+```
+
+| | Tensor | Pipeline |
+|---|---|---|
+| Communication | Very frequent, small | Once per boundary |
+| Needs | Direct GPU links | An ordinary fast network is workable |
+| One request's latency | Improves | Does not improve |
+| Weakness | Link speed | Stages sit idle waiting |
+
+**Worked example.** 200 billion weights × 2 bytes = 400 GB. With 80 GB cards that is at least 5 for weights alone. Since KV cache also needs room, a realistic layout is 8 GPUs as one server, or two servers of 4 with TP inside each and PP between them.
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 
@@ -119,6 +173,35 @@ NCCL_DEBUG=INFO           # which transport NCCL actually chose
 - **Source:** [What Is CUDA? Why GPUs Depend on it?](https://www.youtube.com/shorts/Dsnv3Qa9rJg)
 - **Source Claims:** Python runs on the CPU; the GPU runs small programs called kernels. CUDA is the kernels, the libraries that hold them (e.g. cuBLAS), a runtime that launches them, and an NVIDIA driver that queues work through the OS. Data is copied to GPU memory and copied back only when needed. CUDA runs on NVIDIA GPUs only.
 
+### Start here
+
+Python does not do the maths. It asks a chain of layers to make the GPU do it.
+
+| Layer | Job | Typical failure |
+|---|---|---|
+| Framework (PyTorch) | Decide what to compute | Wrong shapes |
+| Libraries (cuBLAS, cuDNN) | Tuned kernels for common maths | Version mismatch |
+| CUDA runtime | Launch kernels, manage memory | Out of memory |
+| Driver | Talk to the hardware through the OS | Too old for the runtime |
+| GPU | Run thousands of threads | Hardware fault |
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+sequenceDiagram
+  participant P as Python on CPU
+  participant D as CUDA and driver
+  participant G as GPU
+  P->>G: ① copy weights to GPU memory
+  P->>D: ② multiply these
+  D->>G: ③ queue a kernel
+  P->>P: ④ carry on without waiting
+  G-->>P: ⑤ copy back when the value is read
+```
+
+**Why copies matter.** Weights are copied once and reused. Reading a value inside a loop (`.item()`) forces the CPU to wait and moves data each time, a common cause of a slow program on a fast card.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Launches are asynchronous. Reading a value (print, .item()) forces a sync and stalls.
@@ -169,6 +252,33 @@ nvidia-smi dmon -s pucm                  # low util with busy CPU = host-side bo
 
 - **Source:** [How Quantization Makes AI Models Smaller](https://www.youtube.com/shorts/JDftLfnFazU)
 - **Source Claims:** An 8B model is 32 GB at 32 bits, 16 GB at 16, 8 GB at 8 and about 4 GB at 4. Integer formats map a layer range onto whole numbers and accept rounding error. Smaller models often answer faster; quality holds at 16 and 8 bits, drops at 4 on harder tasks and degrades below that. Sensitive weights can keep more bits.
+
+### Start here
+
+Each weight is a number, and you choose how many bits store it. Fewer bits means less memory and faster reading, at the cost of precision.
+
+**How integer quantization works.** Take a group of weights, find the largest size, and divide the range into equal steps. Each weight becomes the number of its nearest step, plus one shared scale for the group.
+
+With 4 bits there are only 16 steps. If one weight in the group is 12 and most are near 0, each step is large and the small ones all round to the same value.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  W["① weights in 16 bits"] --> G["② split into small blocks"]
+  G --> S["③ find a scale per block"]
+  S --> Q["④ store small integers plus scales"]
+  Q --> E["⑤ evaluate on your own tasks"]
+```
+
+| Bits | 8B model | Expectation |
+|---|---|---|
+| 16 | 16 GB | Baseline |
+| 8 | 8 GB | Close to baseline |
+| 4 | about 4 GB | Usable, check harder tasks |
+
+Smaller blocks contain fewer outliers, which is why per-block scales and keeping sensitive layers at higher precision help.
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 

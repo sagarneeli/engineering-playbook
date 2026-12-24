@@ -5,6 +5,29 @@
 - **Source:** [Why Claude Uses 3 Different Rate Limits?](https://www.youtube.com/shorts/uWzX8Jc9tO8)
 - **Source Claims:** Per the Short: per-minute API limits stop bursts from scripts, a rolling 5-hour window stops one user compressing a week into a peak, and a 7-day limit stops steady round-the-clock use or account sharing. Per-user window start times spread resets.
 
+### Start here
+
+One limit cannot stop every kind of overuse. A burst, a heavy afternoon and nonstop use all look different, so each gets its own window.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  R["① request"] --> A{"② per minute?"} --> B{"③ 5 hour window?"} --> C{"④ 7 days?"} --> OK["⑤ serve"]
+  A -->|"over"| X["429 with retry time"]
+  B -->|"over"| X
+  C -->|"over"| X
+```
+
+| Algorithm | Behaviour |
+|---|---|
+| Token bucket | Allows short bursts, steady average |
+| Fixed window | Simple, double burst at the boundary |
+| Sliding window | Smoother, more bookkeeping |
+
+For models, count **tokens** as well as requests: one huge request can cost more than hundreds of small ones. Starting each user's window at their first use avoids everyone resetting at once.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Each window catches an abuse shape the others cannot. Token bucket gives burst plus refill; sliding windows avoid boundary spikes of fixed windows.
@@ -56,6 +79,30 @@ return 1
 - **Source:** [How ChatGPT Handles 900 Million Users](https://www.youtube.com/shorts/fVLmyuCEEy8)
 - **Source Claims:** As reported by the Short: a global router picks a region by location, capacity and hardware; app servers check auth and limits; one Postgres primary with about 50 read replicas; cache with a per-key lock on miss; an inference scheduler weighing cluster load, conversation length and where prior computation lives; batching, multi-GPU and streaming; limits at four layers.
 
+### Start here
+
+A chat request is unusual: it is short to receive and long to answer, and the expensive part needs scarce GPUs.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  U["① user"] --> GR["② global router picks region"] --> APP["③ app servers: login, limits"]
+  APP --> C["cache"] --> DB["Postgres primary and replicas"]
+  APP --> SCH["④ inference scheduler"] --> GPU["⑤ GPU pool, batched"] --> ST["⑥ stream tokens back"]
+```
+
+| Pressure | Technique |
+|---|---|
+| Database reads | Replicas and cache |
+| Many misses on one key | Lock so one request fills it |
+| GPU cost | Batching, routing to existing KV cache |
+| Long waits | Streaming |
+| Overload | Limits and load shedding |
+
+One primary can go far when the workload is mostly reads. These are the video's reported figures, not something I can confirm.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Request coalescing turns a thousand misses into one query. A single writer stays viable while writes are small relative to reads.
@@ -101,6 +148,29 @@ v, err, _ := group.Do(key, func() (any, error) { return loadFromDB(ctx, key) }) 
 
 - **Source:** [NGINX vs HAProxy: Which Load Balancer Should You Use?](https://www.youtube.com/shorts/0tcV5uKaGo4)
 - **Source Claims:** NGINX is a web server and load balancer that can serve static content itself. HAProxy is only a load balancer, with active health checks (every 2 s by default) and a stats page in the free version; open-source NGINX detects failures passively.
+
+### Start here
+
+Both sit in front of several servers and share requests among them.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  C["① clients"] --> L["② proxy"]
+  L --> A["③ healthy server"]
+  L --> B["③ healthy server"]
+  L -.->|"④ skipped"| X["failed server"]
+```
+
+| | NGINX (open source) | HAProxy |
+|---|---|---|
+| Serves static files | Yes | Not its job |
+| Health checks | Passive: notices failed requests | Active: probes regularly |
+| Stats page | Basic | Detailed |
+
+With passive checks, a real user's request discovers the failure. With active checks, a probe usually finds it first. Pick by need: web server plus simple balancing suits NGINX; balancing as the main job suits HAProxy.
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 

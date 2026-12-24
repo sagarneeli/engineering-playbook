@@ -5,6 +5,37 @@
 - **Source:** [How does your Kubernetes cluster work with HashiCorp Vault?](https://www.youtube.com/shorts/H5NR9Ocqhvc)
 - **Source Claims:** Kubernetes Secrets are only base64 encoded. A pod authenticates to Vault with its ServiceAccount token; Vault validates it with the Kubernetes API, maps service account and namespace to a role and policy, and returns a short-lived Vault token. A Vault Agent sidecar fetches the credential into a shared memory volume. Vault can also issue temporary database credentials.
 
+### Start here
+
+An app needs a database password. Putting it in a Kubernetes Secret only encodes it; base64 is reversible by anyone who can read the object.
+
+Vault asks a different question: not "what password do you have?" but "**can you prove which workload you are?**"
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+sequenceDiagram
+  participant P as Pod
+  participant V as Vault
+  participant K as Kubernetes API
+  participant DB as Database
+  P->>V: ① here is my service account token
+  V->>K: ② is it genuine, whose is it?
+  K-->>V: ③ payments in namespace prod
+  V->>DB: ④ create a temporary user
+  V-->>P: ⑤ short-lived credential
+  P->>DB: ⑥ connect
+```
+
+| Stored password | Issued credential |
+|---|---|
+| Lives for months | Expires in minutes or hours |
+| Shared by many | One per workload |
+| Hard to trace | Logged per issue |
+
+Your app must cope with renewal: reread the file and reconnect before expiry.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Kubernetes auth uses the TokenReview API. Prefer projected, audience-bound, expiring tokens.
@@ -59,6 +90,30 @@ spec: { serviceAccountName: payment-service }
 - **Source:** [Why Docker Still Uses Disk After You Delete Containers?](https://www.youtube.com/shorts/6dzjd6wk1EE)
 - **Source Claims:** The official Postgres image declares a VOLUME, so each throwaway container creates an anonymous volume. docker rm removes the writable layer but not the volume, and docker system prune skips volumes unless --volumes is given. 200 CI runs at about 500 MB leave about 100 GB. Use docker rm -v or docker run --rm, and docker volume prune (anonymous volumes by default).
 
+### Start here
+
+A container has a thin writable layer that disappears with it. A **volume** is storage kept deliberately outside that layer. Some images, including Postgres, declare one, so Docker creates a volume even if you did not ask.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  R["① docker run postgres"] --> C["② container and writable layer"]
+  R --> V["③ anonymous volume, a random name"]
+  D["④ docker rm"] -->|"removes"| C
+  D -.->|"leaves"| V
+```
+
+| Command | Removes anonymous volume? |
+|---|---|
+| `docker rm x` | No |
+| `docker rm -v x` | Yes |
+| `docker run --rm` | Yes, on exit |
+| `docker system prune` | Only with `--volumes` |
+
+Leaving data behind is deliberate: deleting a database because a container was removed would be worse. Check `docker system df` to see what is using space.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Image layers are shared and read-only (overlayfs); the writable layer is per container; volumes have an independent lifecycle.
@@ -110,6 +165,33 @@ kubectl describe node <n> | grep -iE 'DiskPressure|ephemeral'
 
 - **Source:** [How NAT Lets Multiple Devices Share One IP](https://www.youtube.com/shorts/x_gawkBbIpg)
 - **Source Claims:** A router rewrites the private source address to its public IP, usually keeps the source port, records a mapping, reverses the rewrite on replies, and picks a new port if two devices collide.
+
+### Start here
+
+There are too few IPv4 addresses for every device, so a home or office shares one public address. The router keeps a table so replies find their way back.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+sequenceDiagram
+  participant L as Laptop 192.168.1.5
+  participant R as Router, public 203.0.113.9
+  participant S as Server
+  L->>R: ① from .5 port 51000
+  R->>R: ② note the mapping
+  R->>S: ③ from 203.0.113.9 port 51000
+  S-->>R: ④ reply to 203.0.113.9 port 51000
+  R-->>L: ⑤ forward to .5
+```
+
+| Consequence | Why |
+|---|---|
+| Outsiders cannot simply connect in | No mapping exists yet |
+| Idle connections can drop | Mappings expire |
+| Busy gateways run out of ports | About 64,000 per destination address and port |
+
+In clouds this appears as NAT gateway port exhaustion when a service opens a new connection for every call to the same API. Reuse connections.
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 

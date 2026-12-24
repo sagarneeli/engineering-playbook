@@ -5,6 +5,36 @@
 - **Source:** [Pull CDN vs Push CDN](https://www.youtube.com/shorts/TNKhwvR-hxg)
 - **Source Claims:** Pull: the edge fetches from the origin on the first miss and keeps it per Cache-Control; the first user pays the latency and users can see stale content until expiry. Push: you upload ahead of demand (Netflix Open Connect, filled overnight) and pay to store everything. Use pull when demand is unpredictable, push for large predictable content; they can be mixed.
 
+### Start here
+
+Distance costs time, so a **CDN** keeps copies close to users. The question is how the copy gets there.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+sequenceDiagram
+  participant U as User
+  participant E as Edge
+  participant O as Origin
+  U->>E: ① first request
+  E->>O: ② miss, fetch
+  O-->>E: ③ file plus Cache-Control
+  E-->>U: ④ reply, slower this once
+  U->>E: ⑤ next request
+  E-->>U: ⑥ served from edge
+```
+
+That is **pull**. With **push**, you send files to the edges before anyone asks.
+
+| | Pull | Push |
+|---|---|---|
+| First user | Pays the delay | Already fast |
+| Storage | Only what is requested | Everything uploaded |
+| Best for | Unpredictable traffic | Known releases |
+
+Put a version or hash in filenames so a new release is a new URL and you never wait for old copies to expire.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Freshness is governed by TTL, revalidation (ETag, If-Modified-Since) and explicit purge. Versioned URLs (content hash) beat purging.
@@ -52,6 +82,35 @@ curl -sI https://cdn.example.com/a.png | grep -iE 'cache-control|age|etag|x-cach
 
 - **Source:** [Interview: Why Is Cache Faster Than a Database?](https://www.youtube.com/shorts/0Ofxm7p2aYc)
 - **Source Claims:** RAM vs. disk is only part of it. A database parses SQL, plans, searches, counts and sorts on every request; a cache stores the computed answer under a key. The database calculates, the cache remembers.
+
+### Start here
+
+Both can hold data in memory, yet one does far more work per request.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  subgraph D["Database"]
+    direction LR
+    P["parse"] --> PL["plan"] --> S["search and join"] --> A["count and sort"] --> R1["result"]
+  end
+  subgraph C["Cache"]
+    direction LR
+    K["hash the key"] --> R2["stored result"]
+  end
+```
+
+"Top 10 products this week" may join and sort thousands of rows each time. A cache stores those 10 rows once under a key.
+
+| The hard part | Question |
+|---|---|
+| Freshness | When is the stored answer wrong? |
+| Stampede | What if many miss at once? |
+| Safety | Does the key include the user or tenant? |
+
+A cache is a trade: you accept slightly old answers for much less work.
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 

@@ -5,6 +5,30 @@
 - **Source:** [How DNS Finds a Website's IP Address](https://www.youtube.com/shorts/wEjgtknhLUQ)
 - **Source Claims:** Browser cache, then OS cache, then a recursive resolver (usually UDP 53), which walks root, TLD and authoritative servers and returns the answer; caching at every layer keeps it fast.
 
+### Start here
+
+Computers connect to addresses, people type names. **DNS** translates, and it caches at every step so it rarely has to do the full lookup.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+sequenceDiagram
+  participant B as Browser and OS cache
+  participant R as Resolver
+  participant Rt as Root
+  participant T as .com servers
+  participant A as example.com servers
+  B->>R: ① www.example.com?
+  R->>Rt: ② who handles .com?
+  R->>T: ③ who handles example.com?
+  R->>A: ④ address of www?
+  A-->>R: ⑤ address plus TTL
+  R-->>B: ⑥ answer, cached
+```
+
+The **TTL** says how long the answer may be reused. Long TTL means fewer lookups and slower changes. Before moving a service, lower the TTL a day or more ahead, then raise it afterwards.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - TTL sets how long stale answers survive; negative answers are cached too. Long-lived connections and some runtimes ignore DNS changes entirely.
@@ -53,6 +77,27 @@ kubectl exec <pod> -- cat /etc/resolv.conf      # search list and ndots
 - **Source:** [What Is the New HTTP QUERY Method?](https://www.youtube.com/shorts/kTBWEkqBIgg)
 - **Source Claims:** GET puts filters in a length-limited URL and its body is unreliable; POST carries a body but is not assumed safe or retriable or cacheable for reuse. QUERY carries a body and is defined as safe and idempotent, so it can be retried and cached by body. Intermediary support may lag.
 
+### Start here
+
+Search requests often need a large, structured filter. Neither common method fits.
+
+| Method | Body | Safe to retry | Cacheable |
+|---|---|---|---|
+| GET | Not reliable | Yes | By URL |
+| POST | Yes | Not assumed | Rarely |
+| QUERY | Yes | Yes | By URL and body |
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  C["① client sends QUERY with filter in body"] --> P["② proxy knows it changes nothing"]
+  P -->|"③ may retry on failure"| S["④ server"]
+```
+
+**Safe** means it asks without changing anything. **Idempotent** means doing it twice has the same effect as once. Those promises let software retry and cache. Check that your gateway, firewall and framework accept the method before relying on it.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - A cache key must include the body and content type; normalisation affects hit rate.
@@ -94,6 +139,30 @@ curl -i -X QUERY https://api.example.com/search -H 'content-type: application/js
 
 - **Source:** [How Slack Works](https://www.youtube.com/shorts/YVt6vTpYpwY)
 - **Source Claims:** The web server authorizes and stores the message in sharded MySQL (by channel ID, routed by Vitess), then hands it to a channel server; regional gateway servers holding WebSockets subscribe and fan out. Offline users catch up from the database.
+
+### Start here
+
+One message in a channel with thousands of members must reach everyone quickly and never be lost.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  U["① send"] --> W["② check permission"] --> DB["③ save to database"]
+  DB --> CH["④ channel server"]
+  CH --> G1["⑤ gateway Europe"] --> A["members there"]
+  CH --> G2["⑤ gateway US"] --> B["members there"]
+```
+
+**Save before delivering.** If delivery fails, the message still exists and clients fetch what they missed.
+
+**Why two hops.** The channel server sends one copy per gateway, not one per person. Each gateway holds the long-lived connections and copies locally.
+
+| Choice | Effect |
+|---|---|
+| Shard by channel ID | A channel's history sits together |
+| Very large channel | One hot shard |
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 

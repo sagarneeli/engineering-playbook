@@ -5,6 +5,27 @@
 - **Source:** [How Uber Tracks Your Driver in Real Time](https://www.youtube.com/shorts/Jl74fI6gjhI)
 - **Source Claims:** The driver app uploads GPS every 4 s; updates go through Kafka so many services read independently; map matching corrects noisy GPS; polling (at one point 80% of gateway requests) was replaced by push: an event service decides who to notify, the API gateway builds the message, and a connection service sends it over an open gRPC stream; the phone interpolates between points.
 
+### Start here
+
+Riders want to see the car move. Having each phone ask "anything new?" wastes requests, so the server **pushes** when something changes.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  D["① driver sends position every 4 s"] --> K["② Kafka"]
+  K --> M["③ snap to road"] --> E["④ who needs to know?"] --> G["⑤ build message"] --> S["⑥ send down open stream"] --> R["⑦ rider app animates between points"]
+  K --> O["other consumers: pricing, analytics"]
+```
+
+| Polling | Push |
+|---|---|
+| Many empty replies | Sends only on change |
+| Simple | Must hold many open connections |
+
+**Arithmetic** (illustrative): 1 million drivers reporting every 4 seconds is 250,000 updates a second. Interpolation on the phone is why movement looks smooth despite 4 second gaps. When connections drop at once, clients should reconnect with random delays.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Push needs a connection registry: user ID to the server holding the socket. That makes connection servers stateful.
@@ -52,6 +73,32 @@ ss -tan state established '( sport = :443 )' | wc -l    # open streams per conne
 - **Source:** [How Zoom Connects People Across the World](https://www.youtube.com/shorts/s_oDfJJqRbw)
 - **Source Claims:** Clients send video to a server that forwards packets without decoding (multimedia router). Each client picks a nearby data center after testing; data centers are linked by Zoom's own network; zone controllers pick a lightly loaded router and report to a global controller; about 50% spare capacity absorbs a data center loss with a brief freeze.
 
+### Start here
+
+In a call with 10 people, sending your video to each of the other 9 would overwhelm a home upload. Instead you send **one** stream to a server that copies it.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  subgraph Mesh["Mesh: 9 uploads each"]
+    direction LR
+    A["you"] --> B["each other person"]
+  end
+  subgraph SFU["Forwarding router: 1 upload"]
+    direction LR
+    Y["you"] -->|"one stream"| R["media router"] -->|"copies"| O["others"]
+  end
+```
+
+| Server type | Work | Delay |
+|---|---|---|
+| Forwarding | Copies packets | Low |
+| Mixing | Decodes, combines, encodes | Higher, costly |
+
+Clients can send several qualities so the router picks one per viewer. Choosing a nearby data center shortens the public internet part of the path.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - A forwarding unit (SFU) scales far better than decoding and mixing, because its cost is bandwidth rather than transcoding CPU.
@@ -98,6 +145,26 @@ mtr -rwbzc 100 <edge-host>     # loss and jitter per hop
 
 - **Source:** [How Do Routers Know Where to Send Your Packet?](https://www.youtube.com/shorts/RsJWze1YP8U)
 - **Source Claims:** The host sends off-subnet traffic to its default gateway inside a frame addressed to the gateway MAC; NAT swaps the source; each router picks the most specific matching route and rewraps the packet in a new frame while the destination IP stays; networks advertise prefixes to each other with BGP.
+
+### Start here
+
+No router knows the full route. Each one answers only: **which neighbour gets this next?**
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  H["① your laptop"] -->|"② frame to gateway MAC"| G["③ home router: NAT"] --> A["④ provider router"] --> B["⑤ another network"] --> S["⑥ server"]
+```
+
+| Address | Changes at each hop? | Purpose |
+|---|---|---|
+| MAC | Yes | Reach the next device |
+| Destination IP | No | Final target |
+| Source IP | At NAT | Replies return |
+
+If two routes match, the **longer prefix** wins: `10.1.0.0/16` beats `10.0.0.0/8` for 10.1.2.3. Networks tell each other which prefixes they can reach using BGP, so a wrong announcement can pull traffic away from its real owner.
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 

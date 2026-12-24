@@ -5,6 +5,34 @@
 - **Source:** [What Is the Pause Container in Kubernetes?](https://www.youtube.com/shorts/NXrrVb_tMaQ)
 - **Source Claims:** A hidden container starts first and stops last, holding the pod's network namespace. App containers join it and can restart without changing the pod IP. If it dies, the kubelet rebuilds the sandbox and the pod can get a new IP.
 
+### Start here
+
+Containers in one pod can talk over `localhost` and share an IP. But containers crash and restart. If the IP belonged to the app container, it would change each time.
+
+So something else owns it: a tiny container that does nothing but sleep.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  subgraph POD["Pod, one IP"]
+    direction LR
+    PA["pause: holds the network namespace"]
+    APP["app container"] -->|"joins"| PA
+    SC["sidecar container"] -->|"joins"| PA
+  end
+```
+
+| Event | Pod IP |
+|---|---|
+| App container restarts | Unchanged |
+| Sidecar restarts | Unchanged |
+| Pause container dies | Sandbox rebuilt, may change |
+| Pod deleted and recreated | New |
+
+It starts first so the network exists before your code runs, and you can see it on a node with the container runtime tools, though not with `kubectl get pods`. Ports are shared too: two containers in one pod cannot both listen on 8080.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - CRI RunPodSandbox creates the namespaces, CNI assigns the IP, then containers join. The pause process also reaps zombies when the PID namespace is shared.

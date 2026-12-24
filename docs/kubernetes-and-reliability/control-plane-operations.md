@@ -5,6 +5,31 @@
 - **Source:** [How To Upgrade Kubernetes Without Downtime](https://www.youtube.com/shorts/jfRxw5-Gdq8)
 - **Source Claims:** Upgrade the control plane first (workloads keep serving; nodes may be older, never newer), then workers one at a time: cordon, drain, upgrade, uncordon. PodDisruptionBudgets keep replicas healthy; managed services surge a new node first.
 
+### Start here
+
+Upgrading means restarting the machines your applications run on. The goal is to move them out of the way first, one machine at a time.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  C["① upgrade control plane"] --> K["② cordon a node: no new pods"]
+  K --> D["③ drain: evict pods, respecting budgets"]
+  D --> U["④ upgrade and reboot the node"]
+  U --> A["⑤ uncordon"]
+  A -->|"next node"| K
+```
+
+**Version rule.** The API server goes first because kubelets may lag behind it, but must not be ahead. Go one minor version at a time.
+
+| Budget with 3 replicas | Drain behaviour |
+|---|---|
+| minAvailable 2 | One pod moves at a time |
+| minAvailable 3 | Nothing can move, upgrade stalls |
+
+Before starting, check for removed API versions in your manifests, spare capacity for the evicted pods, and that each app has more than one replica.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Drain uses the eviction API, which honours PDBs. A PDB that can never be satisfied blocks the drain.
@@ -51,6 +76,35 @@ kubectl uncordon <node>
 - **Source:** [Role of ETCD in Kubernetes](https://www.youtube.com/shorts/_YvCg5E7xc8)
 - **Source Claims:** All cluster state is in etcd. Run 3 or 5 members, snapshot regularly and store snapshots outside the cluster. The Short says backing up etcd backs up the whole cluster; that covers API objects only, not persistent volume or database data ([Kubernetes disaster recovery](../kubernetes-and-reliability/reliability.md)).
 
+### Start here
+
+Everything Kubernetes knows (deployments, secrets, node records) is stored in **etcd**. It stays correct with several copies by requiring a **majority** to agree on each write.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+sequenceDiagram
+  participant A as API server
+  participant L as etcd leader
+  participant F1 as follower 1
+  participant F2 as follower 2
+  A->>L: ① write
+  L->>F1: ② replicate
+  L->>F2: ② replicate
+  F1-->>L: ③ stored
+  L-->>A: ④ committed, 2 of 3 is a majority
+```
+
+| Members | Majority | Can lose |
+|---|---|---|
+| 1 | 1 | 0 |
+| 3 | 2 | 1 |
+| 4 | 3 | 1 |
+| 5 | 3 | 2 |
+
+Odd numbers give the best tolerance for the cost. A snapshot holds the objects, including the *claim* for a disk, but not what is written on the disk.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Raft needs a majority: 3 members tolerate 1 failure, 5 tolerate 2. Writes wait on disk fsync, so slow disks cause leader elections.
@@ -92,6 +146,28 @@ etcdctl endpoint status --write-out=table
 
 - **Source:** [Kubernetes if API Server Goes Down!](https://www.youtube.com/shorts/4yp7p7f9FbQ)
 - **Source Claims:** Running pods keep serving, because data-plane traffic does not pass through the API server. You lose control: components coordinate only by reading and writing through it.
+
+### Start here
+
+It helps to split the cluster in two. The **control plane** decides. The **data plane** (kubelets, container runtime, network rules) carries out what was last decided.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  API["API server down"] -.->|"no new decisions"| N["nodes"]
+  U["users"] -->|"① traffic still flows"| R["existing network rules"] --> P["running pods"]
+```
+
+| Still works | Stops |
+|---|---|
+| Running containers | Deploys and kubectl |
+| Existing routing | Scheduling and autoscaling |
+| Container restarts by the local kubelet | Replacing pods from a dead node |
+| Cached DNS | Updating endpoints |
+
+So an outage here is quiet at first and grows worse as reality drifts: a pod dies but traffic may still be sent to it. Controllers and operators that need the API stop working too.
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 

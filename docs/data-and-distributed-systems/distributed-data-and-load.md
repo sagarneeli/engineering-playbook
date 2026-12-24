@@ -5,6 +5,28 @@
 - **Source:** [Consistent Hashing Explained](https://www.youtube.com/shorts/AIuZExZFHNU)
 - **Source Claims:** With id mod N, adding a shard moves almost all data. On a hash ring, a key belongs to the first shard clockwise, so a new shard takes only one arc.
 
+### Start here
+
+To spread keys over N servers the obvious rule is `hash(key) mod N`. Change N from 4 to 5 and about 80% of keys now map elsewhere, which empties a cache or triggers a huge migration.
+
+A **hash ring** places servers and keys on a circle. A key belongs to the next server clockwise.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  A(("Server A")) --> B(("Server B")) --> C(("Server C")) --> A
+  N["new Server D joins between B and C"] -.->|"takes only keys between B and D"| C
+```
+
+| Change | mod N | Ring |
+|---|---|---|
+| Add 1 server to 4 | About 80% move | About 20% move |
+| Lose 1 server | Most move | Only its keys move |
+
+With one point per server the arcs are very uneven. Giving each server many **virtual points** averages them out.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - With random placement, a new node takes about 1/N of keys. Virtual nodes (many points per server) even out load; the Short omits them.
@@ -51,6 +73,28 @@ def owner(k): return ring[bisect.bisect(ring, (h(k), "")) % len(ring)][1]
 - **Source:** [What is CAP Theorem in System Design?](https://www.youtube.com/shorts/HTaKhMv_ZYU)
 - **Source Claims:** Partitions are not optional, so during one you choose: keep answering and risk divergence (likes), or refuse until agreement (balances).
 
+### Start here
+
+Two copies of data in two places. The link between them breaks. A request arrives at one side. It can **answer** with what it has, or **wait** until it can confirm. It cannot do both.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  P["network partition"] --> Q{"what is this data?"}
+  Q -->|"likes, view counts"| AP["answer now, merge later"]
+  Q -->|"balance, last seat"| CP["refuse until the sides agree"]
+```
+
+| Data | If two sides diverge | Choose |
+|---|---|---|
+| Like count | Briefly wrong number | Availability |
+| Shopping cart | Merge items | Availability |
+| Account balance | Money spent twice | Consistency |
+
+The choice is per operation, not per company. When there is no partition you still trade: waiting for distant copies to confirm adds latency.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - CAP speaks only about partitions; latency against consistency in normal operation is the other daily trade (PACELC).
@@ -95,6 +139,29 @@ SET synchronous_commit = 'remote_apply';
 - **Source:** [Postgres Hit the Connection Limit. Now What?](https://www.youtube.com/shorts/-C_EKxhwYew)
 - **Source Claims:** Each connection is a process, so raising the limit is not the first fix. Autoscaling plus pools growing to 20 can exceed 200. pg_stat_activity showed sessions idle in transaction while waiting on a payment provider. Kill them, set the timeout, never hold a connection across a slow call, and add PgBouncer.
 
+### Start here
+
+Postgres starts a **process per connection**, so connections are costly and capped. The usual failure is not too much query work but connections held while doing nothing.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+sequenceDiagram
+  participant A as App
+  participant DB as Postgres
+  participant P as Payment provider
+  A->>DB: ① BEGIN and update order
+  A->>P: ② charge card, slow today
+  Note over DB: connection held, idle in transaction
+  P-->>A: ③ reply after many seconds
+  A->>DB: ④ COMMIT
+```
+
+**Arithmetic.** 20 connections held 5 ms each can serve 4,000 requests a second. Held 2 s each, only 10. Meanwhile 10 app copies × 20 connections = 200.
+
+**Fix order:** move the slow call outside the transaction, set `idle_in_transaction_session_timeout`, then add a pooler such as PgBouncer. Raising the limit only hides it.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Total demand is replicas x max pool; size it against the autoscaler maximum.
@@ -137,6 +204,30 @@ SELECT pg_reload_conf();
 
 - **Source:** [System Design: Defeating the SMS Retry Storm](https://www.youtube.com/shorts/awU76_QDa34)
 - **Source Claims:** The provider takes about 100 texts per second. After an outage, 1,000 per second arrive. Rejecting makes users tap again (toward 5,000); queueing delivers codes too late. The Short leaves a third option open: collapsing duplicate requests.
+
+### Start here
+
+A dependency has a fixed ceiling. After an outage, demand returns all at once, and every failure creates another attempt.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  U["① users tap send"] --> Q["② 1,000 per second"] --> P["③ provider takes 100"]
+  P -->|"④ failures"| R["⑤ users tap again"]
+  R --> Q
+```
+
+| Response | Outcome |
+|---|---|
+| Retry immediately | Load multiplies |
+| Queue everything | Codes arrive after they expire |
+| One pending send per number | Repeated taps cost nothing |
+| Backoff with jitter | Retries spread out |
+| Reject early with a wait time | User knows what to do |
+
+Combine them: deduplicate, keep a short queue that drops expired items, and disable the resend button for a while. A queue is only useful if the item is still wanted when it is processed.
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 

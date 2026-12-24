@@ -5,6 +5,38 @@
 - **Source:** [What Is Model Distillation?](https://www.youtube.com/shorts/TYXNTeDen8k)
 - **Source Claims:** A student trained only on text gets credit for one next word. A teacher returns probabilities over all words (soft targets), so the student learns near misses. After training the teacher is no longer needed. A 70B model at 2 bytes per parameter needs about 140 GB.
 
+### Start here
+
+A large model is accurate but expensive to serve. **Distillation** trains a small model (student) to imitate a large one (teacher).
+
+The difference is in what the student is told. Ordinary training says "the next word was *cat*". The teacher says how likely every word was:
+
+| Word | Hard target | Soft target |
+|---|---|---|
+| cat | 1 | 0.70 |
+| kitten | 0 | 0.20 |
+| dog | 0 | 0.09 |
+| car | 0 | 0.01 |
+
+The soft row teaches that *kitten* is nearly right and *car* is nonsense. That is far more information per example.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  X["① prompts from your task"] --> T["② teacher gives probabilities"]
+  X --> S["③ student predicts"]
+  T --> L["④ measure the gap"]
+  S --> L
+  L -->|"⑤ update student only"| S
+  S --> E["⑥ evaluate, then ship without the teacher"]
+```
+
+**Temperature** divides the teacher's scores before turning them into probabilities, which flattens them so the small values carry more signal.
+
+**Memory arithmetic.** Parameters times bytes each: 70 billion × 2 bytes = 140 GB, more than one 80 GB GPU. A 7B student needs 14 GB.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Loss typically mixes cross-entropy on the true token with KL divergence to the teacher distribution, often with a softmax temperature.
@@ -56,6 +88,34 @@ def kd_loss(s, t, y, T=2.0, a=0.5):
 - **Source:** [MCP vs Code Mode: What Actually Changed?](https://www.youtube.com/shorts/hLmYtFZOGKc)
 - **Source Claims:** Classic tool calling loads all tool descriptions and runs the model once per call (31 events means 31 turns). Code mode turns MCP tools into functions, has the model write one program that loops, and runs it in a network-isolated sandbox that can reach only the tools. Same server and permissions; the Short cites 81% fewer tokens in a Cloudflare demo, and a two-tool (search, execute) server for 2,500+ actions.
 
+### Start here
+
+With classic tool calling, **every result passes through the model**. To create 31 calendar events the model is run again after each one, rereading a history that keeps growing.
+
+**Code mode** changes who does the looping. Tools appear as functions, the model writes a short program once, and a sandbox runs it.
+
+| | One call per turn | Code mode |
+|---|---|---|
+| Model turns for 31 events | about 31 | 1 or 2 |
+| Intermediate data | All enters context | Stays in the sandbox |
+| Failure handling | Model reacts to each | Your code must handle it |
+| Extra infrastructure | None | A safe sandbox |
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  M["Model"] -->|"① writes one program"| S["Sandbox, no open network"]
+  S -->|"② loop: call tool 31 times"| T["MCP server"]
+  T -->|"③ results stay here"| S
+  S -->|"④ short summary"| M
+```
+
+**Why tokens fall so much.** Cost of turn-by-turn grows roughly with the square of the number of steps, because each turn rereads all earlier results. A program pays for the code and the summary only.
+
+**Two-tool servers** apply the same idea to discovery: instead of thousands of tool descriptions, offer *search* and *execute*.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Cost of turn-by-turn tool use grows with history resent on every turn; a program keeps intermediate results out of context.
@@ -98,6 +158,34 @@ print(f"created {len(meetings)}")
 
 - **Source:** [Why Anthropic Switched From Python to Rust](https://www.youtube.com/shorts/sklpdYxZjdY)
 - **Source Claims:** As reported by the Short (not independently verified): CPU work before the model (validation, prompt building, tokenization, safety checks) grew costly in Python; a Rust rewrite passed about 98% of tests but matched only about a quarter of real traffic at first; mismatches were recorded as privacy-preserving fingerprints and fixed with agent help plus engineer review; match rate reached 99.6%, CPU per request fell about 70% and replies started about 20% sooner.
+
+### Start here
+
+In an AI product, much time passes before the model produces anything: checking the request, assembling the prompt, counting tokens, running safety checks. That is ordinary CPU work, and it delays the first word.
+
+Rewriting it in a faster language is easy to start and hard to prove correct. Tests cover what someone thought of. **Shadow comparison** covers what users actually send.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  R["① real request"] --> O["② old path answers the user"]
+  R --> N["③ new path runs silently"]
+  O --> C["④ compare"]
+  N --> C
+  C -->|"⑤ differ"| F["⑥ record a fingerprint, investigate"]
+```
+
+**Rules that keep it safe.** The new path must not write, charge or send anything. Normalise values that always differ, such as timestamps. Store hashes and field names, not user text.
+
+| Stage | Traffic to new path | Gate to move on |
+|---|---|---|
+| Shadow | Copied, answers discarded | Match rate target |
+| Canary | Small share served | Errors and latency |
+| Full | All | Old path kept for rollback |
+
+A passing test suite with a low live match rate, as in the story, means the tests did not describe the real behaviour.
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 

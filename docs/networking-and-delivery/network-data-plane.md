@@ -5,6 +5,35 @@
 - **Source:** [What is QUIC Protocol?](https://www.youtube.com/shorts/NgWeyDIfbOw)
 - **Source Claims:** TCP treats all HTTP/2 streams as one byte stream, so a loss blocks unrelated streams (head-of-line blocking). QUIC runs over UDP with its own reliability and encryption, keeps per-stream data separate, combines transport and TLS handshakes (typically 1 RTT vs. 2 for TCP+TLS 1.3), and supports connection migration across network changes.
 
+### Start here
+
+HTTP/2 sends many requests over one TCP connection. TCP promises bytes **in order**, so one lost packet holds back everything behind it, including unrelated requests.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  subgraph T["TCP: one queue"]
+    direction LR
+    A1["image packet lost"] --> B1["script waits"] --> C1["data waits"]
+  end
+  subgraph Q["QUIC: independent streams"]
+    direction LR
+    A2["image waits for resend"]
+    B2["script delivered"]
+    C2["data delivered"]
+  end
+```
+
+| | TCP + TLS 1.3 | QUIC |
+|---|---|---|
+| Round trips before request | 2 | 1, or 0 when resuming |
+| Loss affects | All streams | One stream |
+| Network change | New connection | Continues by connection ID |
+
+0-RTT data can be replayed by an attacker, so use it only for requests safe to repeat. Some networks block UDP, so clients keep TCP as a fallback.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - TCP HoL: the kernel delivers an in-order byte stream, so a gap withholds all later bytes from the application even if they belong to other HTTP/2 streams.

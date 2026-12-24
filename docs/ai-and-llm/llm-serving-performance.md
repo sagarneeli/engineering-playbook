@@ -5,6 +5,28 @@
 - **Source:** [Why Kubernetes Autoscaling Fails for LLMs](https://www.youtube.com/shorts/Oe4nU8wAoK8)
 - **Source Claims:** CPU stays low because the work is on the GPU, and GPU utilisation looks nearly the same (busy almost all the time) at both 8 and 80 requests. Scale on the model server's waiting queue (e.g. more than 5) using KEDA. A new GPU pod takes minutes, so scale up early and down late (about 5 quiet minutes).
 
+### Start here
+
+Autoscaling needs a number that rises **in proportion to how far behind you are**. CPU is low because the GPU does the work. GPU utilisation is already near full at light load thanks to batching. The count of **waiting requests** is the number that keeps growing.
+
+| Signal | At 8 requests | At 80 requests | Useful? |
+|---|---|---|---|
+| CPU | Low | Low | No |
+| GPU busy | High | High | No |
+| Queue length | Zero | Large | Yes |
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  M["① model server exposes waiting count"] --> P["② Prometheus scrapes"] --> K["③ KEDA compares with target"]
+  K -->|"④ add replicas"| N["⑤ node, image, weights: minutes"]
+  N --> R["⑥ ready, queue drains"]
+```
+
+**Because step ⑤ is slow**, the threshold must be low enough to act before users feel it, and scale-down must be patient so a short lull does not remove capacity you will want back in a minute.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - KEDA feeds an external metric to an HPA; the HPA computes desired replicas from metric per replica.
@@ -67,6 +89,32 @@ spec:
 - **Source:** [Why AI Models Are Slow Despite Powerful GPUs](https://www.youtube.com/shorts/3p50Y08q80Q)
 - **Source Claims:** Each token needs a full pass and most of the pass is moving weights (about 60 GB for 30B parameters). A small draft model guesses several tokens; the large model checks them all in one pass, keeps matches and replaces the first mismatch.
 
+### Start here
+
+To produce one token, the GPU reads all the weights from memory. The read dominates, and it costs about the same whether it checks one token or five.
+
+So let a cheap **draft model** guess ahead and have the big model verify all guesses in one read.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+sequenceDiagram
+  participant D as Small draft model
+  participant T as Large model
+  D->>T: ① propose: the cat sat on
+  T->>T: ② one pass checks all four
+  T-->>D: ③ keep "the cat sat", replace "on" with "down"
+  D->>T: ④ continue from there
+```
+
+| Acceptance rate | Result |
+|---|---|
+| High (predictable text, code) | Several tokens per pass |
+| Low (surprising text) | Extra draft work for little gain |
+
+The check is what keeps quality: with greedy decoding the output matches the large model alone. With sampling, a proper acceptance rule keeps the same probability distribution. Both models need memory, so it is a latency tool, not a memory saver.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - The identical-output claim holds for greedy decoding. With sampling, rejection sampling preserves the output distribution, not the exact words. Floating point differences can also diverge.
@@ -111,6 +159,29 @@ curl -s localhost:8000/metrics | grep -i -E 'spec|draft'   # acceptance rate
 
 - **Source:** [What is Prompt Caching?](https://www.youtube.com/shorts/0E8kDTW10HQ)
 - **Source Claims:** The model is stateless, so the full conversation is resent. The provider keeps the KV state of the prefix and reuses it when the leading bytes are identical, charging much less for cached tokens. Default lifetime 5 minutes, with a 1-hour option. The Short says "10 to 40 times cheaper"; check the current price list, which may differ.
+
+### Start here
+
+Each request resends the whole conversation, so the server processes the same instructions repeatedly. **Prompt caching** saves the computed state for a prefix and skips that work next time.
+
+The match is on leading bytes. One changed character early on and everything after it is recomputed.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  A["① tools and system prompt: stable"] --> B["② documents: stable"] --> C["③ conversation: grows"] --> D["④ new question: changes"]
+  A -.->|"cache reused up to the first change"| C
+```
+
+| Do | Avoid at the top |
+|---|---|
+| Put fixed content first | Timestamps |
+| Append new turns | Per-request IDs |
+| Keep tool order constant | Reordered JSON keys |
+
+**Worked example.** With a 20,000 token fixed prefix and a 200 token question, a cache hit means processing about 200 fresh tokens. Writing to the cache can cost more than normal input, so it pays off when the prefix is reused before it expires.
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 

@@ -5,6 +5,35 @@
 - **Source:** [Agent Harness Explained in 2 minutes](https://www.youtube.com/shorts/IVdJj_aNwhE)
 - **Source Claims:** The harness is the whole environment between model and world (as in Claude Code or Codex): tools, context management, verification, guardrails and a loop. For long tasks the agent drafts a task list, does one task, verifies it, then loops with fresh context.
 
+### Start here
+
+A model writes one reply and stops. Finishing a real task needs many replies, actions between them, and a way to know whether it worked. Everything that provides this is the **harness**.
+
+| Part | Question it answers |
+|---|---|
+| Tools | What can it do? |
+| Context management | What does it see this turn? |
+| Verification | Did it work? |
+| Guardrails | What is it never allowed to do? |
+| Loop and budget | When does it stop? |
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  P["① write a task list to a file"] --> T["② take one task, fresh context"]
+  T --> A["③ act with tools"]
+  A --> V{"④ tests pass?"}
+  V -->|"no"| A
+  V -->|"yes"| R["⑤ record progress"]
+  R --> T
+```
+
+**Why fresh context.** After hours of work the window is full of old logs and dead ends. A task file and a progress note carry the important facts into a clean start.
+
+**Why verification is outside the model.** Asked "did you finish?", a model tends to say yes. A test or a build gives an answer it cannot argue with.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - State lives outside the context window (task list, files, git history), so each iteration can restart clean.
@@ -52,6 +81,34 @@ while (task := tasks.next_open()) and budget.ok():
 - **Source:** [Why We Need MCP When APIs Already Exist](https://www.youtube.com/shorts/iGJTw_PWogs)
 - **Source Claims:** The model never calls the API; the application does. Without a standard, 2 apps x 10 services means 20 integrations; with MCP it is about 12 pieces (2 clients, 10 servers). Clients discover actions and the model picks. MCP sits in front of APIs, it does not replace them.
 
+### Start here
+
+An API already lets programs talk. But the model is not a program that reads your documentation and writes a client. Your application must describe each action to the model and translate its request into an API call.
+
+Without a standard, every app does that separately for every service.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  subgraph W["Without a standard: 2 x 10 = 20 integrations"]
+    direction LR
+    A1["App 1"] --> S1["Services"]
+    A2["App 2"] --> S1
+  end
+  subgraph M["With MCP: 2 clients + 10 servers"]
+    direction LR
+    B1["App 1 client"] --> P["MCP servers"]
+    B2["App 2 client"] --> P
+    P --> S2["Existing APIs"]
+  end
+```
+
+**What a server adds over the raw API:** a list of actions with descriptions written for a model, a schema for arguments, and one shape for results and errors.
+
+**What it does not add:** authorization decisions or good design. A server that exposes 80 low-level endpoints is harder for a model to use than one with 6 task-shaped actions.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - JSON-RPC over stdio or HTTP; tool discovery returns names, descriptions and input schemas.
@@ -92,6 +149,35 @@ sequenceDiagram
 
 - **Source:** [How Anthropic Fixed MCP Context Bloat Issue](https://www.youtube.com/shorts/7QUj_vXkivg)
 - **Source Claims:** Five busy servers can cost about 55,000 tokens before the first question, and accuracy drops past 30 to 50 tools. Mark tools defer_loading and expose a tool search tool that expands up to five matches, appended at the end so the cached prefix is unchanged. The Short cites over 85% fewer tool tokens.
+
+### Start here
+
+Tool descriptions are prompt text. Connect enough servers and they crowd out the actual work, and the model picks the wrong one among look-alikes.
+
+The fix is the same as for documents: **do not load everything, search for what you need.**
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+sequenceDiagram
+  participant M as Model
+  participant H as Harness
+  Note over M,H: context holds only the search tool
+  M->>H: ① search for invoice tools
+  H-->>M: ② a few matching schemas, added at the end
+  M->>H: ③ call get_invoice
+  H-->>M: ④ result
+```
+
+**Why append at the end.** Providers reuse cached work for an unchanged start of the prompt. Editing the tool list at the top would throw that away; adding at the bottom keeps it.
+
+| Setup | Upfront tokens | Extra step |
+|---|---|---|
+| Load all tools | High | None |
+| Search then load | Low | One search turn |
+
+Keep the two or three most used tools always loaded, and write names and descriptions using the words people actually use.
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 

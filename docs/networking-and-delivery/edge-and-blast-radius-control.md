@@ -5,6 +5,29 @@
 - **Source:** [How Cloudflare Stops a 31 Tbps DDoS Attack](https://www.youtube.com/shorts/9fArZYfJ0kA)
 - **Source Claims:** The same IP is announced from many cities, so networks routing by shortest path split attack traffic across locations, with each site absorbing a slice. Each location filters its own share, dropping bad traffic early in the Linux kernel before other software sees it. Suspicious web visitors can be slowed or challenged.
 
+### Start here
+
+A flood attack sends more traffic than one site can take. **Anycast** announces the same IP address from many places, and internet routing sends each sender to a nearby one. The attack is split by geography without you doing anything per request.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  A["attackers in many countries"] --> L["site London"]
+  A --> M["site Mumbai"]
+  A --> N["site Newark"]
+  L --> F["① drop bad packets in the kernel"] --> C["② challenge suspicious clients"] --> S["③ clean traffic to your service"]
+```
+
+| Stage | Cost per bad request |
+|---|---|
+| Dropped at the network card | Tiny |
+| Rejected after TCP and TLS setup | Much higher |
+| Rejected by the application | Highest |
+
+So reject as early as you can tell it is bad. Early layers see only addresses and packet shape, so subtler attacks that look like real users need the later layers. Also hide the origin address, or attackers go around the edge.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Anycast: many PoPs announce the same prefix via BGP. Routers pick the best path (shortest AS-path, local-pref, etc.), so each source network lands at a "nearest" PoP. This is topology-based, not latency-measured.

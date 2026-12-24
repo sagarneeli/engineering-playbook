@@ -5,6 +5,29 @@
 - **Source:** [What Is a Context Window?](https://www.youtube.com/shorts/zkf1BMXvqF0)
 - **Source Claims:** System instructions, history, the new message and the output share one hard limit. The Short lists sizes from 4,096 tokens (GPT-3.5) to 1 million (Gemini 1.5 Pro); those examples are older models, so check current limits.
 
+### Start here
+
+The model has no memory. Each request contains **everything** it should know, and all of it must fit in one window, measured in tokens (roughly three quarters of an English word).
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  subgraph W["One context window"]
+    direction LR
+    S["System instructions"] --- H["History"] --- N["New message"] --- O["Room for the answer"]
+  end
+```
+
+| Strategy when it fills | Keeps | Loses |
+|---|---|---|
+| Drop oldest turns | Recent detail | Early decisions |
+| Summarise old turns | Gist | Exact wording |
+| Retrieve on demand | Precision | Anything search misses |
+
+**Worked budget** (illustrative): an 8,000 token window with 1,000 for instructions and 1,500 reserved for the answer leaves 5,500 for history and documents. Count this in code before sending. Some servers cut silently instead of returning an error, so a forgotten instruction looks like a model fault.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Reserve output space. Attention and KV memory grow with length, and long contexts can lower recall of details.
@@ -52,6 +75,30 @@ def fit(system, chunks, history, limit, out=1024):
 - **Source:** [6 LLM settings every AI Developer needs to know](https://www.youtube.com/shorts/tbNCwO6qQE0)
 - **Source Claims:** Temperature controls randomness, top-p keeps the smallest set of tokens reaching a cumulative probability, top-k a fixed number, stop sequences end output, and frequency and presence penalties discourage repetition. Lock these down for constrained agents.
 
+### Start here
+
+The model outputs a probability for every possible next token. **Sampling** is how one gets picked.
+
+Suppose the odds are: *Paris* 0.90, *Lyon* 0.05, *a* 0.03, everything else 0.02.
+
+| Setting | Effect on that list |
+|---|---|
+| Temperature 0 | Always the top one |
+| Temperature above 1 | Flattens odds, rare words appear more |
+| top-k 2 | Only the best two are eligible |
+| top-p 0.95 | Best ones until they total 0.95: Paris and Lyon |
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  L["① model scores"] --> T["② divide by temperature"] --> F["③ filter with top-k or top-p"] --> P["④ pick one"] --> S["⑤ stop sequence reached?"]
+  S -->|"no"| L
+```
+
+**By job.** Extraction and tool calls want low randomness. Brainstorming wants more. Penalties that discourage repeats can damage code and JSON, which repeat by nature.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Frequency penalty grows with how often a token appeared; presence penalty applies once it has appeared.
@@ -93,6 +140,34 @@ flowchart LR
 
 - **Source:** [Volcano - Advanced Batch Scheduling for Kubernetes](https://www.youtube.com/shorts/h7aZQjL4i_A)
 - **Source Claims:** A Kubernetes batch scheduler with gang scheduling, queues with fair share, topology awareness, preemption and backfill. The Short cites up to 1,000 pods per second and up to 40% better utilisation; those are promotional figures I have not verified.
+
+### Start here
+
+The default scheduler places **one pod at a time**. Distributed training needs **all of its pods or none**.
+
+Say the cluster has 8 GPUs and two jobs each need 6. Placing pod by pod can give each job 4. Neither can start, neither gives up, and all 8 GPUs sit reserved and idle.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  Q["① two jobs, 6 GPUs each, 8 free"]
+  Q --> A["pod by pod: 4 and 4, both stuck"]
+  Q --> B["gang: job A gets 6 and runs"]
+  B --> C["job B waits in the queue"]
+  B --> D["2 spare GPUs: backfill a small job"]
+```
+
+| Feature | Plain meaning |
+|---|---|
+| Gang | All or nothing |
+| Fair-share queues | Teams get their portion, may borrow idle capacity |
+| Topology aware | Put chatty pods on nearby hardware |
+| Preemption | Higher priority can evict lower |
+| Backfill | Small jobs fill gaps without delaying big ones |
+
+Preemption only works well if jobs save checkpoints.
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 

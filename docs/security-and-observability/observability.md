@@ -5,6 +5,32 @@
 - **Source:** [How Distributed Tracing Works Across Microservices in Kubernetes](https://www.youtube.com/shorts/nzg8KxL5ftI)
 - **Source Claims:** Each service records spans with a shared trace ID, instrumented with OpenTelemetry. A Collector DaemonSet batches and tags them, Tempo stores them in object storage, Grafana shows the timeline.
 
+### Start here
+
+One request crosses ten services and takes 3 seconds. Logs from each tell you what happened locally, not where the time went. **Tracing** links them.
+
+Each unit of work is a **span** with a start, a duration and a parent. All spans of one request share a **trace ID**, passed along in a header.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  A["gateway 3000 ms"] --> B["auth 40 ms"]
+  A --> C["retriever 400 ms"]
+  A --> D["model call 2500 ms"]
+  C --> E["vector database 350 ms"]
+```
+
+| Stage | Component | Job |
+|---|---|---|
+| Create spans | OpenTelemetry SDK | Instrument code |
+| Receive | Collector | Batch, tag, filter |
+| Store | Tempo | Cheap object storage |
+| View | Grafana | Timeline |
+
+**Sampling.** Keeping every trace is costly. Keeping 1% at random loses the rare slow ones. Deciding after the request finishes lets you keep all errors and slow requests.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Context travels in the W3C traceparent header; one service that drops it breaks the trace, as do queues unless you carry it in message metadata.
@@ -48,6 +74,29 @@ with tracer.start_as_current_span("retrieve") as sp:
 
 - **Source:** [eBPF Explained in 3 minutes](https://www.youtube.com/shorts/h2b1N55CNeI)
 - **Source Claims:** Small programs run in the kernel at hook points after a verifier checks them, avoiding per-packet copies to user space and the risk of kernel modules. Cilium uses it for networking and policy, Falco for syscall-based detection.
+
+### Start here
+
+You want to see or control what the kernel does, without rebuilding it or risking a crash from a kernel module. **eBPF** runs small programs inside the kernel after a **verifier** proves they are safe to run.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  P["① write a small program"] --> V{"② verifier: bounded, safe memory?"}
+  V -->|"no"| X["rejected"]
+  V -->|"yes"| H["③ attach to a hook: packet, system call, function"]
+  H --> M["④ counts go into a map"] --> U["⑤ user tool reads the map"]
+```
+
+| Approach | Safety | Overhead |
+|---|---|---|
+| Copy data to user space | Safe | High |
+| Kernel module | Can crash the machine | Low |
+| eBPF | Verified | Low |
+
+It sees system calls and packets, so it needs no code changes. It does not know your business meaning, such as which customer or prompt a request served. Use it with tracing, not instead of it.
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 

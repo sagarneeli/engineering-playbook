@@ -5,6 +5,36 @@
 - **Source:** [How Do You Actually Use an MCP Server?](https://www.youtube.com/shorts/9wseviktBwI)
 - **Source Claims:** "claude mcp add playwright -- npx @playwright/mcp" starts a local process speaking over stdio that drives a local browser; the client discovers tools; the page is returned as a text snapshot with element references. GitHub's server is remote over HTTP with a personal access token that bounds what the agent can reach.
 
+### Start here
+
+A model can only produce text. To open a web page or read a pull request, some program must do it on the model's behalf. An **MCP server** is that program. It publishes a list of actions, and your agent app (the client) calls them when the model asks.
+
+The first decision is **where that program runs**.
+
+| Question | Local (stdio) | Remote (HTTP) |
+|---|---|---|
+| Who starts it | Your client, as a child process | Already running somewhere |
+| How they talk | Lines of JSON on stdin and stdout | HTTP requests |
+| Identity | Whatever your user account can do | A token or OAuth grant |
+| Good for | Your browser, files, local repo | Shared SaaS such as GitHub |
+| Main risk | It is code running as you | A token with too much scope |
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  C["Agent app: MCP client"]
+  C -->|"① start process, write to stdin"| L["Local server: Playwright"]
+  L -->|"② drives"| B["Browser on your machine"]
+  C -->|"③ HTTPS with token"| R["Remote server: GitHub"]
+  R -->|"④ allowed only what the token allows"| G["Your repositories"]
+```
+
+**What happens with the browser example.** You run the add command once. On the next session the client starts the server, asks it for its tools, and passes their descriptions to the model. The model picks "open page". The server opens it and returns a **text snapshot**: each button and field has a reference such as `ref=e12`. The model then says "click e12". It works from structured text, not pixels, which is cheaper and more precise.
+
+**Worked example on scope.** A token that can read one repository limits an injected instruction to reading that repository. A token with write access to the whole organisation turns the same injection into a serious incident.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Tool discovery adds descriptions to model context. A local server runs with your user's privileges; a remote one holds a credential on your behalf.

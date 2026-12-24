@@ -5,6 +5,37 @@
 - **Source:** [Kafka or RabbitMQ? A System Design Interview Classic](https://www.youtube.com/shorts/fq-hphwNv18)
 - **Source Claims:** An order service hands off warehouse, email and analytics work to a broker. RabbitMQ uses one queue per consumer service and deletes a message once acked, retries on worker failure and dead-letters after repeated failures. Kafka appends to a topic, keeps data (default at least 7 days), and each consumer tracks its own offset, so after a bug you can rewind an offset and reprocess. Use RabbitMQ for fire-and-forget tasks like OTPs, Kafka when you need event history and replay.
 
+### Start here
+
+An order service should not wait for the warehouse, email and analytics systems. It hands a message to a **broker** and returns. The two brokers differ in what happens to a message after it is read.
+
+A queue is a to-do list: finished items are crossed off. A log is a diary: entries stay, and each reader keeps a bookmark.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  subgraph Q["RabbitMQ: queue per consumer"]
+    direction LR
+    X["exchange"] --> Q1["email queue"] -->|"deliver, ack, delete"| E["email worker"]
+  end
+  subgraph L["Kafka: one log, many readers"]
+    direction LR
+    T["orders: 0 1 2 3 4 5"] --> G1["email bookmark at 6"]
+    T --> G2["analytics bookmark at 3"]
+  end
+```
+
+| Need | Queue | Log |
+|---|---|---|
+| Work done once, then forgotten | Fits | Possible |
+| Re-read old events | No | Yes, within retention |
+| New consumer wants history | No | Yes |
+| Per-message retry and dead letter | Built in | You build it |
+
+**Replay warning.** Rewinding sends the same events again. Consumers must recognise what they already did, or customers get the email twice.
+
+### Going deeper
+
 **Under-the-Hood Mechanics** *(elaboration)*
 
 - Kafka: partitioned append-only log on disk, sequential writes plus page cache and zero-copy `sendfile` reads. Ordering is guaranteed *per partition*. Consumer groups assign partitions to consumers, and offsets are committed to `__consumer_offsets`. Throughput scales with partitions, but consumers within a group cap at the partition count.

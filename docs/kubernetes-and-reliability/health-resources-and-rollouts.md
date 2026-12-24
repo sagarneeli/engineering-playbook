@@ -5,6 +5,27 @@
 - **Source:** [Kubernetes Liveness vs Readiness Probes, Done Right!](https://www.youtube.com/shorts/oM5-knpFPw4)
 - **Source Claims:** A liveness handler that queries the database turns a slow database into a restart cascade across all pods. Liveness should only answer "is the process able to reply"; readiness checks dependencies and removes the pod from traffic without killing it.
 
+### Start here
+
+Kubernetes asks your app two different questions.
+
+| Probe | Question | On failure |
+|---|---|---|
+| Liveness | Are you stuck? | Restart the container |
+| Readiness | Can you take traffic now? | Stop sending requests |
+| Startup | Have you finished booting? | Hold the other probes |
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  DB["database slows down"] --> B["liveness checks database: all pods fail"] --> R["all restart"] --> S["reconnect storm, database worse"]
+  DB --> G["readiness checks database"] --> O["pods leave traffic, stay alive"] --> Back["return when it recovers"]
+```
+
+Restarting only helps if the problem is **inside this process**. If a model takes two minutes to load, use a startup probe; a short liveness delay would kill it forever.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Kubelet runs probes; repeated liveness failures restart the container, readiness failures remove it from EndpointSlices. Startup probes hold off liveness during slow boot.
@@ -51,6 +72,30 @@ readinessProbe: { httpGet: { path: /ready,  port: 8000 }, periodSeconds: 5 }
 - **Source:** [Docker Exit Code 137 Explained in 2 Minutes](https://www.youtube.com/shorts/c5aB_QOnwN8)
 - **Source Claims:** 137 is 128 + 9 (SIGKILL). Senders include the kernel OOM killer, a stop timeout, an orchestrator or a person. Check OOMKilled and kernel logs. 143 is SIGTERM, 139 a segfault.
 
+### Start here
+
+When a process ends, the exit code says how. Codes above 128 mean "killed by signal (code minus 128)".
+
+| Code | Signal | Meaning |
+|---|---|---|
+| 137 | 9 SIGKILL | Forced kill, no chance to clean up |
+| 143 | 15 SIGTERM | Polite request to stop |
+| 139 | 11 SIGSEGV | Crash on bad memory access |
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  E["exit 137"] --> O{"OOMKilled true?"}
+  O -->|"yes"| M["memory limit: find leak or raise limit"]
+  O -->|"no"| S{"was it stopping?"}
+  S -->|"yes"| T["ignored SIGTERM past the grace period"]
+  S -->|"no"| N["node pressure, or someone killed it: check events and kernel log"]
+```
+
+A common cause of the second path: a shell script is process 1 and does not pass SIGTERM to the app.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - A container memory limit is a cgroup limit; exceeding it triggers the cgroup OOM killer even with free node memory. Node pressure eviction is a different path.
@@ -95,6 +140,28 @@ dmesg -T | grep -i -E 'oom|killed process'
 - **Source:** [Setting Resource Limits for Pods in Kubernetes](https://www.youtube.com/shorts/DIRw560rnrQ)
 - **Source Claims:** A hands-on lab: a pod with memory request 15Mi and limit 20Mi, CPU request and limit 100m, applied with kubectl.
 
+### Start here
+
+Two numbers per resource. The **request** is what the scheduler reserves. The **limit** is the ceiling enforced while running.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  S["① scheduler: sum of requests fits on node?"] --> P["② pod placed"]
+  P --> C["CPU over limit: slowed down"]
+  P --> M["memory over limit: killed"]
+```
+
+| In the lab's pod | Meaning |
+|---|---|
+| Memory request 15Mi | Reserved for placement |
+| Memory limit 20Mi | Killed above this |
+| CPU 100m | One tenth of a core |
+
+CPU can be shared by time, so excess is throttled. Memory cannot be taken back, so excess means a kill. Request too little and nodes get overfilled; request too much and you pay for idle machines. Measure real use and set from that.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Requests drive scheduling; limits are enforced by cgroups. CPU over limit is throttled, memory over limit is killed.
@@ -138,6 +205,26 @@ kubectl exec <p> -- cat /sys/fs/cgroup/cpu.stat     # nr_throttled, cgroup v2
 
 - **Source:** [Canary Deployment in Kubernetes Explained](https://www.youtube.com/shorts/HTe2_uIWSuY)
 - **Source Claims:** One v2 pod beside ten v1 gets about 9% of traffic; for exact weights use ingress or a mesh. Compare canary to stable, not to absolute numbers, ramp 1, 5, 20, 30, and automate with Argo Rollouts. It only catches what metrics see.
+
+### Start here
+
+Instead of switching everyone to a new version, send a few first and compare. If it is bad, only those few were hurt.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  S1["① 1%"] --> C{"② canary as good as stable?"}
+  C -->|"no"| RB["roll back to 0%"]
+  C -->|"yes"| S2["③ 5%"] --> S3["④ 20%"] --> S4["⑤ 30%"] --> F["⑥ 100%"]
+```
+
+**Why compare with stable.** An error rate of 2% may be normal at peak. Comparing the two versions over the same minutes removes that noise.
+
+**Replica ratios are coarse.** 1 new pod and 10 old gives 1 in 11, about 9%. To send exactly 1%, the ingress or mesh must set weights.
+
+A canary does not catch what you do not measure, or slow faults such as a memory leak that appears after hours. Database changes must work with both versions at once.
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 

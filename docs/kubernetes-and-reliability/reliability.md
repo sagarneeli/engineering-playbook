@@ -5,6 +5,29 @@
 - **Source:** [Disaster Recovery in Kubernetes](https://www.youtube.com/shorts/NDABiL0N6Dw)
 - **Source Claims:** Manifests recreate workloads but not data, so you need two backups (config and persistent data), stored outside the cluster. RPO bounds acceptable data loss and sets backup frequency. RTO bounds restore time. Backups are worthless until restores are tested end to end.
 
+### Start here
+
+Git holds your manifests, so you can recreate deployments. It does not hold your customers' orders. Recovery needs **both**.
+
+| What | Where it lives | How to back up |
+|---|---|---|
+| Object definitions | etcd and Git | Git, Velero |
+| Database rows, files | Volumes and databases | Snapshots, database log shipping |
+| Secrets | Secret store | Its own backup |
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  L["① last good backup"] -->|"data lost: RPO"| X["② disaster"]
+  X -->|"downtime: RTO"| R["③ service restored"]
+```
+
+**Two numbers to agree with the business.** RPO: how much recent data may be lost, which sets how often you back up. RTO: how long you may be down, which sets how automated and practised recovery must be.
+
+**Restore order:** cluster, then operators and storage classes, then data, then applications, then verification with a real user action. Run this on a schedule in an empty environment and time it.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Cluster state lives in etcd (API objects); workload state lives in PVs (CSI volumes), external DBs, and object stores. GitOps (Argo CD / Flux) makes config reproducible. Velero-style tools snapshot API objects plus CSI VolumeSnapshots.

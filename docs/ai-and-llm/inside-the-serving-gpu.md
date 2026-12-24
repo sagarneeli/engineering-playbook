@@ -5,6 +5,31 @@
 - **Source:** [Why Your LLM is Slow Despite High GPU Usage?](https://www.youtube.com/shorts/UfmG0PeMS-k)
 - **Source Claims:** VRAM holds weights and the KV cache. With the context length (num_ctx) set too high, some layers or data move to system RAM and the GPU waits on PCIe. Batch size and long prefills add spikes. Set the context to what the task needs.
 
+### Start here
+
+A GPU has its own fast memory (VRAM). Two main things live there: the **weights**, which are fixed, and the **KV cache**, the model's working notes on every token so far, which grows with context length.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  V["GPU memory"] --> W["① weights: fixed"]
+  V --> K["② KV cache: grows with context and users"]
+  K -->|"③ does not fit"| R["④ part moves to system RAM"]
+  R --> P["⑤ every token waits on the slower PCIe bus"]
+```
+
+**Why "busy" and "slow" happen together.** The utilisation figure means a kernel was running at that moment, not that it was running well. A GPU waiting on memory transfers can still report busy.
+
+| Symptom | Check |
+|---|---|
+| Fast with short prompts, slow with long | Context setting and KV size |
+| Slow from the start | Weights partly on CPU |
+| Occasional spikes | Long prompts being processed, large batches |
+
+**Fix in order:** lower the context setting to what you need, use a smaller or quantized model, then buy more memory.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - In Ollama or llama.cpp, the split of layers between GPU and CPU is decided at load from the memory estimate; a bigger context leaves less room for layers.
@@ -51,6 +76,32 @@ nvidia-smi --query-gpu=memory.used,memory.total,utilization.gpu --format=csv
 - **Source:** [How the vLLM inference engine works?](https://www.youtube.com/shorts/5Y_JM6C9xOA)
 - **Source Claims:** Inference engines serve the same model at different speeds. KV cache management is the key: earlier systems wasted up to 60 to 80% of that memory to fragmentation and over-allocation. vLLM pages the KV cache like virtual memory, which serves more requests at once. llama.cpp and TensorRT-LLM optimise for other goals.
 
+### Start here
+
+Many users share one GPU, and each needs a KV cache that grows as their answer grows. Reserving the maximum for everyone wastes most of it: a 200 token chat holds room for 4,000.
+
+vLLM borrows the operating system's trick: **paging**. Memory is cut into small blocks, and a sequence gets a new block only when it needs one. The blocks need not be next to each other.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  S["① sequence asks for next token"] --> T["② block table: which blocks are mine"]
+  T --> F{"③ current block full?"}
+  F -->|"yes"| A["④ take a free block from the pool"]
+  F -->|"no"| W["⑤ write into it"]
+  A --> W
+```
+
+| Problem | Effect of paging |
+|---|---|
+| Over-reservation | Only the last block is partly empty |
+| Fragmentation | Any free block fits |
+| Shared system prompt | Sequences can point to the same blocks |
+
+When blocks run out, a request is paused and resumed later, which shows up as latency rather than a crash.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - KV cache is allocated in fixed blocks as sequences grow, with a block table per request, instead of reserving the maximum length up front.
@@ -95,6 +146,33 @@ curl -s localhost:8000/metrics | grep -E 'kv_cache|gpu_cache|preempt|waiting'
 
 - **Source:** [Why CPUs and GPUs Are So Different?](https://www.youtube.com/shorts/xTrgRWaXzrc)
 - **Source Claims:** Same transistors, different layout: CPU cores each carry their own control logic and cache; GPUs share them across large groups of cores running similar instructions, which draws much more power and needs heavy cooling.
+
+### Start here
+
+A CPU is built to finish **one complicated thing quickly**. A GPU is built to finish **thousands of simple things at once**.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  subgraph C["CPU: few powerful cores"]
+    direction LR
+    C1["core with own control and cache"] --- C2["core with own control and cache"]
+  end
+  subgraph G["GPU: many simple cores"]
+    direction LR
+    CT["shared control"] --> U["hundreds of arithmetic units doing the same step"]
+  end
+```
+
+| | CPU | GPU |
+|---|---|---|
+| Good at | Branches, varied logic | Same operation on much data |
+| Memory | Large, lower bandwidth | Smaller, very high bandwidth |
+| In model serving | Tokenizing, routing, safety checks | Matrix multiplication |
+
+A matrix multiply is millions of independent small sums, the ideal GPU job. Parsing JSON is a chain where each step depends on the last, so it stays on the CPU.
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 

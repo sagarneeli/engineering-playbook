@@ -5,6 +5,36 @@
 - **Source:** [Sharding vs Replication: Know the Difference!](https://www.youtube.com/shorts/1_xLXicErn0)
 - **Source Claims:** Replicas copy data and scale reads and failover; all writes still hit the primary. Shards split data and scale writes and size. Ask whether load is reads or writes; avoid sharding while caching and replicas work; in production each shard has replicas.
 
+### Start here
+
+One database server has limits. Two techniques push past them, and they solve **different** problems.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart TB
+  subgraph R["Replication: copies"]
+    direction LR
+    P["primary: all writes"] --> R1["replica: reads"]
+    P --> R2["replica: reads"]
+  end
+  subgraph S["Sharding: pieces"]
+    direction LR
+    RT["router by key"] --> S1["users A to H"]
+    RT --> S2["users I to P"]
+    RT --> S3["users Q to Z"]
+  end
+```
+
+| | Replicas | Shards |
+|---|---|---|
+| Scales | Reads | Reads and writes |
+| Holds | Full data each | A part each |
+| New difficulty | Stale reads from lag | Cross-shard queries, rebalancing |
+
+**Order of steps:** indexes and query fixes, a bigger machine, a cache, read replicas, then sharding. Sharding is hardest to undo, and the choice of shard key decides how painful it is.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Async replication loses recent writes on failover and lags; sharding costs cross-shard joins, transactions and resharding.
@@ -49,6 +79,29 @@ SELECT application_name, pg_wal_lsn_diff(sent_lsn, replay_lsn) AS lag_bytes FROM
 
 - **Source:** [The Celebrity Problem in Database Sharding](https://www.youtube.com/shorts/IwnefaLZhGs)
 - **Source Claims:** One very popular user makes one shard hot. Combine: a dedicated shard by routing rule, a cache for reads, and salting the key into several (500-1 to 500-10) for writes, reading all and summing. Salt only hot keys.
+
+### Start here
+
+Sharding assumes load spreads evenly. A celebrity account breaks that: all their traffic has one key, so one shard takes it while others idle.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  W["① like for post 500"] --> S["② add random suffix 1 to 10"]
+  S --> K["③ 500-1, 500-2 ... on different shards"]
+  Rd["④ read count"] --> A["⑤ read all 10 and add"]
+  K --> A --> C["⑥ cache the total"]
+```
+
+| Remedy | Helps | Costs |
+|---|---|---|
+| Cache | Read heat | Staleness |
+| Salting | Write heat | Reads fan out |
+| Dedicated shard | Isolation | Special routing rule |
+
+**Worked example.** 100,000 likes per second on one key, split in 10, is 10,000 per shard. A read now touches 10 keys, so cache the sum. Salting every key would make all reads ten times dearer to protect against a few.
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 

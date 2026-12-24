@@ -5,6 +5,33 @@
 - **Source:** [RAG Chunking Strategies Explained](https://www.youtube.com/shorts/vvp97qJB6CU)
 - **Source Claims:** Fixed-size chunking cuts by characters, words, tokens, sentences or paragraphs and ignores topic boundaries. Semantic chunking splits where similarity between neighbouring sentences drops, which keeps topics together at extra engineering cost. (The Short calls tokens "an embedding representation"; they are not. Tokens are text units, embeddings are vectors.)
 
+### Start here
+
+Documents are too long to search as single items or to paste into a prompt, so they are cut into **chunks**. Search returns chunks, so a bad cut means a bad answer.
+
+Take: "Create the new key. Deploy it. | Revoke the old key last." If the cut falls at the bar, a search about rotating keys may return the first half and miss the most important step.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  D["① document"] --> F["fixed: cut every N characters"]
+  D --> S["semantic: cut where the topic changes"]
+  F --> C["② chunks"]
+  S --> C
+  C --> E["③ embed each chunk"] --> I["④ index"]
+```
+
+| Method | Cost | Weakness |
+|---|---|---|
+| Fixed size | Trivial | Splits ideas |
+| Fixed with overlap | Slightly more storage | Duplicated results |
+| By headings or paragraphs | Low | Uneven sizes |
+| Semantic | Embedding calls at ingest | Threshold needs tuning |
+
+Small chunks match precisely but lack context; large chunks have context but blur the match. A common middle path is to search small pieces and hand the model the surrounding section.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Embedding models have an input token limit, and text beyond it may be truncated or rejected.
@@ -55,6 +82,31 @@ def chunks(sentences, vecs, max_tokens=400, drop=0.6):
 
 - **Source:** [What is an Embedding Model?](https://www.youtube.com/shorts/KTc0qvJEqhY)
 - **Source Claims:** An embedding model turns text into a vector so that similar meanings ("holiday", "vacation") sit close, and search compares meaning instead of exact words. The Short gives 1,536 as a typical dimension; that is one common size, and models vary.
+
+### Start here
+
+Keyword search fails when the question says "holiday" and the policy says "vacation". An **embedding** turns text into a list of numbers so that similar meanings land near each other.
+
+Picture only two numbers per text, as points on a map (illustrative):
+
+| Text | x | y |
+|---|---|---|
+| holiday allowance | 0.90 | 0.10 |
+| vacation days | 0.88 | 0.14 |
+| server restart | 0.05 | 0.95 |
+
+The first two point the same way. **Cosine similarity** measures that angle.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  Q["① question"] --> E["② same embedding model"] --> V["③ vector"]
+  V --> N["④ nearest neighbours in the index"] --> R["⑤ top chunks"]
+```
+
+**Cost of size.** Bytes = vectors × dimensions × 4. Ten million at 1,536 dimensions is about 61 GB before index overhead. **One rule:** vectors from different models cannot be compared, so changing model means re-embedding everything.
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 

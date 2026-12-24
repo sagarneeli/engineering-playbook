@@ -5,6 +5,31 @@
 - **Source:** [RAG Retrieval Metrics Explained](https://www.youtube.com/shorts/1M24UHWL41A)
 - **Source Claims:** Recall@k: how many of all relevant documents made the top results. Precision@k: how many of the top results are relevant. MRR: how high the first relevant one ranks. NDCG: whether relevant documents rank above irrelevant ones.
 
+### Start here
+
+If search returns the wrong documents, the best model cannot answer well. These metrics measure search **on its own**.
+
+Say two documents are relevant (A and B) and search returns: **X, A, Y**.
+
+| Metric | Question | Value here |
+|---|---|---|
+| Recall@3 | How many relevant ones did we find? | 1 of 2 = 0.50 |
+| Precision@3 | How much of what we returned is useful? | 1 of 3 = 0.33 |
+| MRR | How high is the first relevant one? | rank 2 = 0.50 |
+| NDCG | Are relevant ones near the top? | Below 1, A sits under X |
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  G["① questions with known answers"] --> S["② run search"] --> M["③ compute metrics"] --> D{"④ worse than last release?"}
+  D -->|"yes"| B["block the change"]
+  D -->|"no"| OK["ship"]
+```
+
+Start with 30 to 50 real questions from users and add every failure you find. Recall matters most before a reranker, precision after it.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - MRR looks only at the first hit; NDCG handles graded relevance and position discounting.
@@ -50,6 +75,25 @@ assert recall_at_k(["a","b","c"], {"c","z"}, 3) == 0.5 and mrr(["a","b","c"], {"
 - **Source:** [Why More Context is KILLING Your LLM Responses](https://www.youtube.com/shorts/TXuYu-RkSkI)
 - **Source Claims:** Long inputs suffer "lost in the middle": details there get missed. Retrieving only the needed pages (the example: 500 tokens instead of 30,000) cuts cost, latency and conflicting information.
 
+### Start here
+
+It is tempting to paste everything into a large window. Models tend to use the start and end of a long input better than the middle, and extra text also costs money and time and may contradict itself.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+flowchart LR
+  Q["① question"] --> R["② search: top 20"] --> RR["③ rerank: keep best 3"] --> O["④ place in prompt, clearly labelled"] --> M["⑤ answer with citations"]
+```
+
+| Approach | Input tokens (the video's example) | Risk |
+|---|---|---|
+| Everything | 30,000 | Buried or conflicting facts |
+| Retrieved pages | 500 | Search misses the page |
+
+At 60 times fewer tokens, the same budget serves far more questions. The new risk moves to search, which is why the metrics above matter. Long context still suits tasks that need the whole document, such as summarising one contract.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - Position and distractors affect answers; rerankers push the best evidence to the edges and cut noise.
@@ -91,6 +135,36 @@ context    = rerank(q, candidates)[:5]     # log token count and source ids
 
 - **Source:** [AI Security: Preventing Data Leaks in RAG](https://www.youtube.com/shorts/3sM_XmXZnDI)
 - **Source Claims:** A support bot returned another customer's invoice because one store held everything and retrieval was unfiltered. Filter by the customer ID from the login session, never from the prompt; test like an attacker, including direct download links, caches and conversation history; fetch exact records with a tool scoped to the user.
+
+### Start here
+
+The model repeats whatever it is given. If another customer's invoice reaches the prompt, no instruction reliably stops it from being shown. **Permission must be applied before search results exist.**
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+sequenceDiagram
+  participant U as Customer 7
+  participant A as App
+  participant S as Search index
+  participant M as Model
+  U->>A: ① show my last invoice
+  A->>A: ② read customer_id from login session
+  A->>S: ③ search where customer_id = 7
+  S-->>A: ④ only their documents
+  A->>M: ⑤ question plus allowed documents
+  M-->>U: ⑥ answer
+```
+
+| Where you filter | Safe? |
+|---|---|
+| Ask the model to ignore others | No |
+| Filter after ranking | Risky, can also return nothing |
+| Filter inside the query | Yes |
+| Separate index per tenant | Strongest, more to operate |
+
+Also check the other routes to the same data: cached answers, chat history and download links. A search that works for one user in testing proves nothing about two.
+
+### Going deeper
 
 **Under-the-Hood Mechanics**
 

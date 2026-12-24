@@ -5,6 +5,40 @@
 - **Source:** [How to Deploy an AI Agent in Kubernetes (Kagent)](https://www.youtube.com/shorts/CeOsIjO0gzk)
 - **Source Claims:** Kagent is an open-source agent configured in YAML with scoped permissions. It runs the same kubectl diagnostics a person would (example: a Service selector that matches no pods, so endpoints are empty), proposes a fix and waits for approval.
 
+### Start here
+
+Much on-call work is the same loop: look at objects, form a guess, check it, change something. An in-cluster agent can run the looking and guessing, while a person keeps the right to say yes to changes.
+
+**The example fault.** A Service finds its pods by **labels**. If the selector says `app: web` but the pods are labelled `app: webapp`, nothing is wrong with any pod, yet the Service has no endpoints and every request fails.
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+sequenceDiagram
+  participant P as Person
+  participant A as Agent in cluster
+  participant K as Kubernetes API
+  P->>A: ① the web app is unreachable
+  A->>K: ② get service, get endpoints
+  K-->>A: ③ selector app=web, endpoints empty
+  A->>K: ④ get pods with labels
+  K-->>A: ⑤ pods carry app=webapp
+  A->>P: ⑥ cause and proposed patch
+  P->>A: ⑦ approve
+  A->>K: ⑧ patch service, then verify endpoints
+```
+
+**Permissions are the real design.** The agent has a ServiceAccount, and RBAC decides what it can do.
+
+| Level | Verbs | Risk if it is wrong or tricked |
+|---|---|---|
+| Diagnose | get, list, watch | Reads things it should not, such as Secrets |
+| Fix with approval | patch on named resource types | A person approves a bad change |
+| Fix alone | patch, delete | Outage at machine speed |
+
+**Watch for** log lines and annotations: they are input the agent reads, and anyone who can write them can try to steer it. Approval screens should show the exact change, not the agent's summary of it.
+
+### Going deeper
+
 **Under-the-Hood Mechanics**
 
 - The agent's power equals its ServiceAccount RBAC. Read verbs for diagnosis; writes behind approval.
