@@ -148,7 +148,7 @@ crictl ps                              # on the node, when it is not
 **Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
 
 !!! info "What has been tested"
-    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" have **not** been run.
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" were also run (Docker 28, kind 0.33; their output is not pasted here).
 
 ### 1. Get the script
 
@@ -245,12 +245,14 @@ n2: evict 0 of 1, then wait for replacements (BLOCKED forever)
 Needs Docker, `kubectl` and kind (`brew install kind`). Uses about 2 GB of RAM.
 
 ```bash
-kind create cluster --name lab
+kind create cluster --name lab --wait 120s
 kubectl create deploy web --image=nginx --replicas=3
 kubectl rollout status deploy/web
 kubectl -n kube-system exec etcd-lab-control-plane -- etcdctl --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key get /registry/deployments/default/web --keys-only
 docker exec lab-control-plane mv /etc/kubernetes/manifests/kube-apiserver.yaml /tmp/   # API server stops
+sleep 30; kubectl get pods --request-timeout=5s                                        # fails: no API
 docker exec lab-control-plane crictl ps | grep nginx                                  # pods still run
 docker exec lab-control-plane mv /tmp/kube-apiserver.yaml /etc/kubernetes/manifests/
+sleep 40; kubectl get pods                                                            # API is back
 kind delete cluster --name lab
 ```

@@ -104,7 +104,7 @@ metadata:
 **Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
 
 !!! info "What has been tested"
-    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" have **not** been run.
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" were also run (Docker 28, kind 0.33; their output is not pasted here).
 
 ### 1. Get the script
 
@@ -169,13 +169,15 @@ snapshot every 60m, wal=True: lose 1 min of orders, back in 145 min
 Needs kind (`brew install kind`). Proves that manifests restore and data does not:
 
 ```bash
-kind create cluster --name dr
-kubectl create cm app --from-literal=v=1
-kubectl get cm app -o yaml > /tmp/app.yaml
-kubectl run w --image=nginx && kubectl wait --for=condition=Ready pod/w
+kind create cluster --name dr --wait 120s
+until kubectl get serviceaccount default >/dev/null 2>&1; do sleep 2; done
+kubectl create cm app --from-literal=v=1 --dry-run=client -o yaml > /tmp/app.yaml   # the manifest you keep in Git
+kubectl apply -f /tmp/app.yaml
+kubectl run w --image=nginx && kubectl wait --for=condition=Ready pod/w --timeout=180s
 kubectl exec w -- sh -c "echo order-42 > /usr/share/nginx/html/orders"
-kind delete cluster --name dr && kind create cluster --name dr
-kubectl create -f /tmp/app.yaml      # config is back
+kind delete cluster --name dr && kind create cluster --name dr --wait 120s
+until kubectl get serviceaccount default >/dev/null 2>&1; do sleep 2; done
+kubectl apply -f /tmp/app.yaml       # config is back
 kubectl get pod w                    # the workload and its data are not
 kind delete cluster --name dr
 ```

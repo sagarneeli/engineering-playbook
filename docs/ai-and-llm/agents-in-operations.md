@@ -70,7 +70,7 @@ rules:
 **Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
 
 !!! info "What has been tested"
-    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" have **not** been run.
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" were also run (Docker 28, kind 0.33; their output is not pasted here).
 
 ### 1. Get the script
 
@@ -133,12 +133,14 @@ endpoints now: ['web-1', 'web-2']
 Needs kind.
 
 ```bash
-kind create cluster --name lab
+kind create cluster --name lab --wait 120s
 kubectl create deploy web --image=nginx
+kubectl rollout status deploy/web
 kubectl expose deploy web --port=80
 kubectl patch svc web -p '{"spec":{"selector":{"app":"wrong"}}}'
-kubectl get endpoints web          # empty: diagnose it
+sleep 3; kubectl get endpoints web # empty: diagnose it
 kubectl get pods --show-labels
 kubectl patch svc web -p '{"spec":{"selector":{"app":"web"}}}'
+sleep 3; kubectl get endpoints web # fixed
 kind delete cluster --name lab
 ```

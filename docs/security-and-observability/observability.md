@@ -107,7 +107,7 @@ bpftrace -e 'tracepoint:syscalls:sys_enter_execve { printf("%s %s\n", comm, str(
 **Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
 
 !!! info "What has been tested"
-    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" have **not** been run.
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" were also run (Docker 28, kind 0.33; their output is not pasted here).
 
 ### 1. Get the script
 
@@ -171,5 +171,5 @@ trace c6ccf3
 eBPF needs a Linux kernel, so on a Mac run it inside a Linux VM or a privileged container, which may not work on every Docker setup:
 
 ```bash
-docker run --rm -it --privileged --pid=host ubuntu:24.04 bash -c "apt-get update && apt-get install -y bpftrace && bpftrace -e 'tracepoint:syscalls:sys_enter_openat { @[comm] = count(); } interval:s:5 { exit(); }'"
+docker run --rm --privileged --pid=host ubuntu:24.04 bash -c "mount -t debugfs none /sys/kernel/debug; mount -t tracefs none /sys/kernel/tracing; apt-get update -qq && apt-get install -y -qq bpftrace >/dev/null && bpftrace -e 'tracepoint:syscalls:sys_enter_openat { @[comm] = count(); } interval:s:5 { exit(); }'"
 ```

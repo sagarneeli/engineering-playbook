@@ -104,7 +104,7 @@ triggers:
 **Needs:** Python 3.10+, nothing to install. **Time:** about 30 minutes.
 
 !!! info "What has been tested"
-    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" have **not** been run.
+    The script and the output below were run on macOS (Apple silicon). The commands under "Try it on real tools" were also run (Docker 28, kind 0.33; their output is not pasted here).
 
 ### 1. Get the script
 
@@ -210,13 +210,15 @@ cust-b -> partition 1
 Needs Docker. Kafka in one container:
 
 ```bash
-docker run -d --name k apache/kafka:4.0.0
+docker run -d --name lab-kafka apache/kafka:4.0.0
 sleep 15
 B="--bootstrap-server localhost:9092"; K=/opt/kafka/bin
-docker exec k $K/kafka-topics.sh $B --create --topic orders --partitions 3
-printf "o1\no2\no3\n" | docker exec -i k $K/kafka-console-producer.sh $B --topic orders
-docker exec k $K/kafka-console-consumer.sh $B --topic orders --group email --from-beginning --timeout-ms 8000
-docker exec k $K/kafka-consumer-groups.sh $B --group email --topic orders --reset-offsets --to-earliest --execute
-docker exec k $K/kafka-console-consumer.sh $B --topic orders --group email --timeout-ms 8000
-docker rm -f k
+docker exec lab-kafka $K/kafka-topics.sh $B --create --topic orders --partitions 3
+printf "o1\no2\no3\n" | docker exec -i lab-kafka $K/kafka-console-producer.sh $B --topic orders
+docker exec lab-kafka $K/kafka-console-consumer.sh $B --topic orders --group email --from-beginning --timeout-ms 8000
+docker exec lab-kafka $K/kafka-consumer-groups.sh $B --group email --topic orders --reset-offsets --to-earliest --execute
+docker exec lab-kafka $K/kafka-console-consumer.sh $B --topic orders --group email --timeout-ms 8000
+docker rm -fv lab-kafka
 ```
+
+Each consumer ends by logging a `TimeoutException` after `--timeout-ms` passes with no new messages. That is expected.
