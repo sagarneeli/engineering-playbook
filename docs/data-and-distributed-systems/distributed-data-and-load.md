@@ -1,5 +1,26 @@
 # Distributed Data and Load
 
+## Before you start
+
+Basics: [databases](../foundations/databases.md) and [networking](../foundations/networking.md).
+
+A **distributed system** is several machines cooperating over a network that can be slow or break.
+
+| Term | Plain meaning |
+|---|---|
+| Hash and modulo | Turn a key into a number, then take the remainder to choose a server |
+| Hash ring | The same numbers arranged in a circle |
+| Virtual node | One server appearing at many points on the ring |
+| Network partition | Machines that are up but cannot reach each other |
+| Consistency (in CAP) | Everyone sees the same latest value |
+| Availability (in CAP) | Every request gets an answer |
+| Connection pool | A set of open connections reused by the app |
+| PgBouncer | A go-between that shares a few real Postgres connections among many clients |
+| Idle in transaction | A session holding a transaction open while doing nothing |
+| Rate limit | A cap on requests per unit of time |
+| Retry storm | Failures causing retries that cause more failures |
+
+
 ## Consistent hashing
 
 - **Source:** [Consistent Hashing Explained](https://www.youtube.com/shorts/AIuZExZFHNU)

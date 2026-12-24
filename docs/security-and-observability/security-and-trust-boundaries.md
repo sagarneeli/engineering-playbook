@@ -1,5 +1,26 @@
 # Security and Trust Boundaries
 
+## Before you start
+
+Basics: [networking](../foundations/networking.md) and [databases](../foundations/databases.md).
+
+A **trust boundary** is a line where data arrives from someone you should not automatically believe.
+
+| Term | Plain meaning |
+|---|---|
+| Authentication | Proving who you are |
+| Authorization | Deciding what you may do |
+| IDOR | Reaching someone else's record by changing an ID |
+| 404 | "Not found" |
+| OTP | One-time password |
+| Redis | A fast in-memory key-value store |
+| SSH and sshd | Remote login, and the server program for it |
+| Password hash and crypt | A one-way fingerprint of a password, and the function that makes it |
+| /etc/shadow | The Linux file holding password hashes |
+| musl and PAM | A small C library used by Alpine, and Linux's pluggable login system |
+| Guardrail | A check limiting what an AI system can do |
+
+
 ## IDOR and object-level authorization
 
 - **Source:** [What Is IDOR?](https://www.youtube.com/shorts/2EMzcPWrfcg)

@@ -1,5 +1,20 @@
 # Network Data Plane
 
+## Before you start
+
+Basics: [networking](../foundations/networking.md). Read that first; this page is about what goes wrong with TCP.
+
+| Term | Plain meaning |
+|---|---|
+| Stream | One independent sequence of bytes, such as one request's response |
+| Multiplexing | Many streams sharing one connection |
+| Head-of-line blocking | One stuck item holding up everything behind it |
+| Handshake | The opening exchange that sets up a connection |
+| 0-RTT and 1-RTT | Sending data immediately, or after one round trip |
+| Connection ID | A label that identifies a connection even if your IP changes |
+| Congestion control | Slowing down when the network is full |
+
+
 ## QUIC / HTTP/3: stream-level loss isolation, 1-RTT setup, connection migration
 
 - **Source:** [What is QUIC Protocol?](https://www.youtube.com/shorts/NgWeyDIfbOw)

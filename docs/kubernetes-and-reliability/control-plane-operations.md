@@ -1,5 +1,79 @@
 # Control Plane Operations
 
+## Before you start
+
+New to Kubernetes? Read [Kubernetes from zero](../foundations/kubernetes.md) first. The short version: a **cluster** is a group of machines. Some run the **control plane** (the decision makers). The rest are **worker nodes**, which run your apps inside **pods**.
+
+### Why upgrades are tricky
+
+Kubernetes releases new versions a few times a year, and old ones stop getting security fixes. Upgrading a node means restarting its software, sometimes the whole machine. Pods on that node die when it does. "Zero downtime" means users never notice.
+
+So before touching a node you must move its pods somewhere else, without ever having too few copies running.
+
+### The terms, in the order you use them
+
+**Node.** One machine in the cluster. Think of three: A, B and C.
+
+**Cordon.** Marking a node "no new pods here". Pods already on it keep running. It is like closing a restaurant section to new guests while seated ones finish.
+
+**Evict.** Asking a pod to stop, politely, so it can be recreated on another node. The pod is not moved; a new one is created elsewhere and the old one is removed.
+
+**Drain.** Cordon the node, then evict every pod on it, one after another, until it is empty. (DaemonSet pods, which run on every node, are left alone.)
+
+**Upgrade.** With the node empty, update its kubelet and other software, or replace the machine.
+
+**Uncordon.** Remove the mark. The node accepts pods again.
+
+**PodDisruptionBudget (PDB).** A rule you write that limits how many pods of an app may be taken down *on purpose* at once, for example "at least 2 web pods must stay available". Drain asks permission for every eviction, and the budget says yes or "not yet". It does not protect against crashes or a machine losing power.
+
+### Watch one upgrade
+
+Your app wants 3 pods, one per node, with a budget of "at least 2 available".
+
+```mermaid
+%%{init: {'look': 'handDrawn'}}%%
+sequenceDiagram
+  participant You
+  participant K as Kubernetes
+  participant A as Node A
+  participant B as Node B
+  You->>K: ① cordon A
+  Note over A: no new pods
+  You->>K: ② drain A
+  K->>K: ③ budget: 3 healthy, 2 required, so 1 may go
+  K->>A: ④ evict the web pod
+  K->>B: ⑤ create a replacement
+  Note over B: replacement becomes ready
+  You->>A: ⑥ upgrade the now empty node
+  You->>K: ⑦ uncordon A
+  Note over You,B: repeat for B, then C
+```
+
+While the replacement starts, only 2 pods are healthy, so the budget allows no further eviction. That pause is what keeps the app up.
+
+The commands look like this (read them now; the lab below lets you try a cluster):
+
+```bash
+kubectl cordon node-a
+kubectl drain node-a --ignore-daemonsets --delete-emptydir-data   # the second flag discards pods' temporary files
+# upgrade the machine
+kubectl uncordon node-a
+```
+
+```bash
+# the budget, created once per app
+kubectl create pdb web-pdb --selector=app=web --min-available=2
+```
+
+### Where the control plane fits
+
+The control plane is upgraded **first**, because newer control planes can talk to slightly older nodes but not the reverse. A **managed service** (such as EKS, GKE or AKS) is a cloud provider running the control plane for you. Some add a fresh node before draining an old one, called a **surge**, so there is spare room.
+
+### Other words on this page
+
+**etcd** is the cluster's database. A **snapshot** is a copy of it at one moment. **Quorum** means a majority of etcd copies agreeing, so 2 of 3. The **API server** is the front door all components and \`kubectl\` talk through.
+
+
 ## Zero-downtime cluster upgrades
 
 - **Source:** [How To Upgrade Kubernetes Without Downtime](https://www.youtube.com/shorts/jfRxw5-Gdq8)

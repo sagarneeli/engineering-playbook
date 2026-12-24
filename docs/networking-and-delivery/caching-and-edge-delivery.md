@@ -1,5 +1,21 @@
 # Caching and Edge Delivery
 
+## Before you start
+
+Basics: [networking](../foundations/networking.md).
+
+| Term | Plain meaning |
+|---|---|
+| Cache hit and miss | The copy was there, or it was not |
+| CDN | Servers worldwide keeping copies of your files |
+| Origin and edge | Your real server, and a copy location near users |
+| Cache-Control | A response header saying how long a copy may be kept |
+| Invalidate or purge | Removing a copy before it expires |
+| Stampede | Many misses at once all hitting the origin |
+| Coalescing | Letting one request fetch while the others wait |
+| Semantic cache | Reusing an answer for a question that *means* the same |
+
+
 ## Pull vs. push CDN
 
 - **Source:** [Pull CDN vs Push CDN](https://www.youtube.com/shorts/TNKhwvR-hxg)

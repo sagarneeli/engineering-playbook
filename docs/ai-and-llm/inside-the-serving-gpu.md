@@ -1,5 +1,26 @@
 # Inside the Serving GPU
 
+## Before you start
+
+Basics: [language models](../foundations/language-models.md).
+
+**Serving** a model means keeping it loaded and answering requests.
+
+| Term | Plain meaning |
+|---|---|
+| VRAM | Memory on the GPU card: fast but small |
+| System RAM | The computer's main memory, slower to reach from the GPU |
+| Weights | The model's numbers, loaded once |
+| KV cache | Notes on earlier tokens, one set per conversation |
+| num_ctx | Ollama's setting for context length |
+| Ollama and llama.cpp | Tools for running models on your own computer |
+| vLLM | A server built to handle many users at once |
+| Fragmentation | Free memory scattered in pieces too awkward to use |
+| Paging | Splitting memory into equal blocks handed out as needed |
+| Preemption | Pausing one request to free memory for others |
+| Core | A unit that executes instructions |
+
+
 ## Busy GPU, slow model: context spillover
 
 - **Source:** [Why Your LLM is Slow Despite High GPU Usage?](https://www.youtube.com/shorts/UfmG0PeMS-k)

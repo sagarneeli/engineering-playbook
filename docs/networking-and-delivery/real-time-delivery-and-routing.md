@@ -1,5 +1,23 @@
 # Real-Time Delivery and Routing
 
+## Before you start
+
+Basics: [networking](../foundations/networking.md).
+
+| Term | Plain meaning |
+|---|---|
+| Polling and push | Asking repeatedly, or being told |
+| Kafka | A durable log many services can read |
+| Map matching | Correcting noisy GPS onto the road |
+| Interpolation | Filling the gap between two known points |
+| Media server or SFU | Selective forwarding unit: copies video packets to participants |
+| Default gateway | The router you send anything non-local to |
+| MAC address | The hardware address used on the local link |
+| Frame | The wrapper carrying a packet across one link |
+| Prefix such as /24 | A block of addresses; a bigger number is more specific |
+| NAT and BGP | Address swapping at your router; route sharing between networks |
+
+
 ## Uber driver location: ingest log, map matching, push over a held connection
 
 - **Source:** [How Uber Tracks Your Driver in Real Time](https://www.youtube.com/shorts/Jl74fI6gjhI)

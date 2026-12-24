@@ -1,5 +1,25 @@
 # AI Systems Engineering
 
+## Before you start
+
+Basics: [language models](../foundations/language-models.md).
+
+| Term | Plain meaning |
+|---|---|
+| Teacher and student | A large model and the small one trained to imitate it |
+| Probability | How likely the model thinks each next word is |
+| Loss | A score of how wrong a prediction is; training reduces it |
+| Temperature (in training) | A dial that flattens probabilities so small ones are visible |
+| Tool call | The model asking your program to run a function |
+| Context | The text the model can currently see |
+| Sandbox | A restricted place to run model-written code |
+| Rust | A fast compiled programming language |
+| Hot path | The code every single request passes through |
+| Tokenization | Splitting text into tokens |
+| Shadow traffic | Real requests copied to a new system whose answers are thrown away |
+| Fingerprint or hash | A short code standing for some data, without storing the data |
+
+
 ## Model distillation: hard vs. soft targets
 
 - **Source:** [What Is Model Distillation?](https://www.youtube.com/shorts/TYXNTeDen8k)

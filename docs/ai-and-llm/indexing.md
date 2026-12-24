@@ -1,5 +1,24 @@
 # Indexing
 
+## Before you start
+
+Basics: [language models](../foundations/language-models.md).
+
+**The big picture (RAG):** a model does not know your documents. So you prepare them for search, and paste the relevant parts into the prompt. *Indexing* is the preparation step.
+
+| Term | Plain meaning |
+|---|---|
+| Corpus | All your documents |
+| Chunk | One piece of a document |
+| Ingestion | Reading, cutting and storing documents |
+| Embedding model | A model that turns text into numbers capturing meaning |
+| Vector | That list of numbers |
+| Dimension | How many numbers are in the list |
+| Similarity (cosine) | How closely two vectors point the same way |
+| Vector database or index | Storage that finds the closest vectors quickly |
+| float32 | A 4-byte number |
+
+
 ## Chunking: fixed-size vs semantic
 
 - **Source:** [RAG Chunking Strategies Explained](https://www.youtube.com/shorts/vvp97qJB6CU)

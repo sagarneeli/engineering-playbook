@@ -1,5 +1,24 @@
 # Context, Sampling and Scheduling
 
+## Before you start
+
+Basics: [language models](../foundations/language-models.md).
+
+| Term | Plain meaning |
+|---|---|
+| Token | A piece of text the model counts in |
+| Context window | How many tokens fit in one request, input and output together |
+| Truncation | Silently cutting off what does not fit |
+| Sampling | Choosing the next token from the probabilities |
+| Temperature | How adventurous that choice is |
+| Seed | A starting number that makes random choices repeatable |
+| Job | Work that finishes, unlike a server that runs forever |
+| Distributed training | One training run split across many GPUs that must all take part |
+| Deadlock | Everyone holding something and waiting for someone else, so nothing moves |
+| Gang scheduling | Start all of a job's pods together or none |
+| Volcano | An add-on Kubernetes scheduler for batch jobs |
+
+
 ## Context window budget
 
 - **Source:** [What Is a Context Window?](https://www.youtube.com/shorts/zkf1BMXvqF0)

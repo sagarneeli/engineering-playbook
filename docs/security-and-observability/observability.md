@@ -1,5 +1,24 @@
 # Observability
 
+## Before you start
+
+Basics: [networking](../foundations/networking.md) and [containers](../foundations/containers.md).
+
+**Observability** means working out what a system is doing from the outside.
+
+| Term | Plain meaning |
+|---|---|
+| Log, metric, trace | A written event; a number over time; the path of one request |
+| Span | One timed step in a trace |
+| Trace ID and context propagation | The shared label, passed along with each call |
+| Instrumentation | Code that records these |
+| OpenTelemetry and Collector | The common standard, and the program that receives and forwards the data |
+| Tempo and Grafana | Where traces are stored, and where you view them |
+| Kernel hook | A point in the kernel where a program can attach |
+| Verifier | The kernel's safety check before running your eBPF program |
+| Cilium and Falco | eBPF tools for networking and for spotting suspicious behaviour |
+
+
 ## Distributed tracing
 
 - **Source:** [How Distributed Tracing Works Across Microservices in Kubernetes](https://www.youtube.com/shorts/nzg8KxL5ftI)

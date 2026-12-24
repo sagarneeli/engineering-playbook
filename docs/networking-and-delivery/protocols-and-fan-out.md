@@ -1,5 +1,23 @@
 # Protocols and Fan-out
 
+## Before you start
+
+Basics: [networking](../foundations/networking.md) and [databases](../foundations/databases.md).
+
+| Term | Plain meaning |
+|---|---|
+| Protocol | Agreed rules for talking |
+| Recursive resolver | The server that looks a name up on your behalf |
+| Authoritative server | The server that holds the real answer for a domain |
+| Root and TLD servers | The top of the naming tree, and the ones for endings like .com |
+| HTTP method | The verb of a request: GET, POST, QUERY |
+| Safe | Changes nothing |
+| Fan-out | One message delivered to many recipients |
+| Persist | Save durably |
+| Channel server and gateway server | Coordinates one channel, and holds users' open connections |
+| Vitess | A layer that routes queries to the right MySQL shard |
+
+
 ## DNS resolution and caching
 
 - **Source:** [How DNS Finds a Website's IP Address](https://www.youtube.com/shorts/wEjgtknhLUQ)

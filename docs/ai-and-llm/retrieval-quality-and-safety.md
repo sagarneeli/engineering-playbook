@@ -1,5 +1,23 @@
 # Retrieval Quality and Safety
 
+## Before you start
+
+Basics: [language models](../foundations/language-models.md). Read [Indexing](indexing.md) first for how search over documents works.
+
+| Term | Plain meaning |
+|---|---|
+| Retrieval | Finding documents for a question |
+| Relevant | A document that really helps answer it |
+| Top k | The first k results, for example the top 5 |
+| Ground truth | Questions with known correct documents, used for testing |
+| Reranker | A slower, sharper second pass over results |
+| Lost in the middle | Models overlooking facts buried mid-input |
+| Citation | Pointing to the source of a claim |
+| Tenant | One customer in a shared system |
+| Session | The logged-in state that says who the user is |
+| Pre-filter and post-filter | Removing forbidden documents before or after ranking |
+
+
 ## Retrieval metrics: recall@k, precision@k, MRR, NDCG
 
 - **Source:** [RAG Retrieval Metrics Explained](https://www.youtube.com/shorts/1M24UHWL41A)

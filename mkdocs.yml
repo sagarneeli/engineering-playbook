@@ -3,7 +3,7 @@ site_url: https://sagarneeli.github.io/engineering-playbook/
 repo_url: https://github.com/sagarneeli/engineering-playbook
 theme:
   name: material
-  features: [navigation.instant, navigation.top, search.suggest, search.highlight, content.code.copy]
+  features: [navigation.instant, navigation.top, search.suggest, search.highlight, content.code.copy, content.tooltips]
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
@@ -22,8 +22,10 @@ markdown_extensions:
   - toc: { permalink: true }
   - pymdownx.details
   - pymdownx.snippets:
-      base_path: [labs]
+      base_path: [labs, includes]
       check_paths: true
+      auto_append: [glossary.md]
+  - abbr
   - pymdownx.superfences:
       custom_fences:
         - name: mermaid

@@ -4,6 +4,8 @@ Study notes on infrastructure, distributed systems and applied AI, written for s
 
 Each page ends with a **hands-on lab**: a small script in `labs/` with experiments to run, the output to expect, things to change, and optional steps with real tools.
 
+**New to a subject?** Every page opens with *Before you start*, which explains its terms. Terms with a dotted underline show a definition on hover. The shared basics are in Foundations: [containers](foundations/containers.md), [Kubernetes](foundations/kubernetes.md), [networking](foundations/networking.md), [databases](foundations/databases.md), [language models](foundations/language-models.md) and the [glossary](foundations/glossary.md).
+
 ## Topics
 
 ### AI and LLM Systems

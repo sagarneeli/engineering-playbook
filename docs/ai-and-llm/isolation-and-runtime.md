@@ -1,5 +1,29 @@
 # Isolation and Runtime
 
+## Before you start
+
+Basics: [containers](../foundations/containers.md) and [language models](../foundations/language-models.md).
+
+An **agent** asks a model what to do, then runs the commands it answers with. This page is about the box those commands run in.
+
+| Term | Plain meaning |
+|---|---|
+| Host | The real machine |
+| Guest | The system running inside a virtual machine |
+| Sandbox | A restricted place to run code you do not trust |
+| Docker daemon and socket | The background program that creates containers, and the file used to send it orders |
+| Hypervisor | Software that creates and runs virtual machines |
+| microVM | A stripped-down virtual machine that starts very fast |
+| gVisor | A sandbox that intercepts a program's system calls before the host kernel sees them |
+| Egress proxy | A go-between that all outgoing traffic must pass through |
+| Allowlist | The only destinations permitted |
+| Pod | Kubernetes' unit for running containers |
+| Checkpoint and restore | Save a running session to storage, and bring it back later |
+| Cold start | The wait while something starts from nothing |
+
+**How it fits:** the first concept is about *containing* one agent. The second is about running *thousands* cheaply while each still has its box.
+
+
 ## Agent isolation, from shared-kernel containers to microVM sandboxes
 
 - **Source:** [Why Docker Made Such Big Changes?](https://www.youtube.com/shorts/PQhAAZO6D4M)

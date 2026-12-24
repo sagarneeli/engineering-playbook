@@ -1,5 +1,21 @@
 # Traffic, Quotas and Scale
 
+## Before you start
+
+Basics: [networking](../foundations/networking.md) and [language models](../foundations/language-models.md).
+
+| Term | Plain meaning |
+|---|---|
+| Rate limit and quota | A cap on speed, and a cap on total |
+| Window | The time span a limit counts over; *rolling* means it moves with you |
+| Token bucket | A counter that refills steadily; each request spends from it |
+| 429 | The HTTP status for "too many requests" |
+| Load shedding | Refusing some work to protect the rest |
+| Reverse proxy | A server in front of yours that receives requests first |
+| Health check | A test of whether a server is working, sent on a timer (active) or judged from real traffic (passive) |
+| Static content | Files served as they are |
+
+
 ## Layered rate limits
 
 - **Source:** [Why Claude Uses 3 Different Rate Limits?](https://www.youtube.com/shorts/uWzX8Jc9tO8)

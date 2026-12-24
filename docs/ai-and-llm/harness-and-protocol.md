@@ -1,5 +1,23 @@
 # Harness and Protocol
 
+## Before you start
+
+Basics: [language models](../foundations/language-models.md).
+
+| Term | Plain meaning |
+|---|---|
+| Harness | All the code around the model: tools, memory, checks and the loop |
+| Loop | Ask, act, look at the result, ask again |
+| Budget | A cap on steps, time or money |
+| Verification | An independent check such as running tests |
+| API | The requests a service accepts |
+| Integration | Code that connects one program to one service |
+| Schema | A description of what arguments a tool takes |
+| JSON-RPC | A format for "call this method with these arguments" written in JSON |
+| Prompt cache | Reused work for an unchanged beginning of a prompt |
+| Deferred loading | Not sending a tool's description until it is needed |
+
+
 ## Agent harness: the loop around the model
 
 - **Source:** [Agent Harness Explained in 2 minutes](https://www.youtube.com/shorts/IVdJj_aNwhE)

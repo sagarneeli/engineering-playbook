@@ -1,5 +1,27 @@
 # Reliability
 
+## Before you start
+
+Basics: [Kubernetes from zero](../foundations/kubernetes.md).
+
+**Disaster recovery** means getting back after losing something big: a cluster, a region, a database.
+
+| Term | Plain meaning |
+|---|---|
+| Manifest | A YAML file describing what should run |
+| GitOps | Keeping manifests in Git and having a tool apply them to the cluster |
+| State or persistent data | What your app has written: orders, users, files |
+| PersistentVolume | Disk attached to pods that outlives them |
+| Snapshot | A copy of a disk or database at one moment |
+| Velero | A tool that backs up Kubernetes objects and volumes |
+| Region | A separate geographic location of a cloud provider |
+| RPO | Recovery point objective: how much recent data you can afford to lose, in time |
+| RTO | Recovery time objective: how long you can afford to be down |
+| Restore drill | Practising recovery to prove the backup works |
+
+**How it fits:** manifests rebuild *what runs*; backups bring back *what it knew*. You need both, stored somewhere the disaster cannot reach.
+
+
 ## Kubernetes disaster recovery: config vs. data, RPO/RTO, tested restores
 
 - **Source:** [Disaster Recovery in Kubernetes](https://www.youtube.com/shorts/NDABiL0N6Dw)

@@ -1,5 +1,24 @@
 # Messaging and Event Backbones
 
+## Before you start
+
+Services can call each other directly and wait, or leave a **message** somewhere and carry on. The second is **asynchronous** messaging.
+
+| Term | Plain meaning |
+|---|---|
+| Producer and consumer | Who sends, and who reads |
+| Broker | The server holding messages in between |
+| Queue | Messages wait in line and are removed once handled |
+| Ack | The consumer saying "done" |
+| Exchange | RabbitMQ's sorter that copies messages into queues |
+| Topic | A named stream in Kafka |
+| Partition | One ordered slice of a topic |
+| Offset | A reader's bookmark |
+| Consumer group | Copies of one service sharing the reading work |
+| Retention | How long messages are kept |
+| Dead-letter queue | A side queue for messages that keep failing |
+
+
 ## Kafka vs RabbitMQ: log retention and replay vs. consume-and-delete queues
 
 - **Source:** [Kafka or RabbitMQ? A System Design Interview Classic](https://www.youtube.com/shorts/fq-hphwNv18)

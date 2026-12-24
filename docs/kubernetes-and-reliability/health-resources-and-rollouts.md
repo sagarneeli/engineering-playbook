@@ -1,5 +1,31 @@
 # Health, Resources and Rollouts
 
+## Before you start
+
+Basics: [Kubernetes from zero](../foundations/kubernetes.md).
+
+A **container** runs your app. The **kubelet**, the agent on each node, watches it and needs a way to know whether it is all right.
+
+| Term | Plain meaning |
+|---|---|
+| Probe | A check the kubelet runs repeatedly, such as calling a web address on your app |
+| Liveness probe | "Should I restart you?" |
+| Readiness probe | "Should I send you traffic?" |
+| Service endpoints | The list of pods currently receiving a Service's traffic |
+| Exit code | A number a process leaves behind when it ends; 0 means success |
+| Signal | A message from the kernel to a process. SIGTERM asks it to stop; SIGKILL stops it with no say |
+| OOM | Out of memory. The kernel's OOM killer ends a process to free memory |
+| CPU units | `1` is one core; `100m` is a tenth of a core |
+| Mi | Mebibyte, about a million bytes |
+| Request and limit | What is reserved for a pod, and the most it may use |
+| Throttling | Being paused for part of each time slice for using too much CPU |
+| Rollout | Replacing the old version of an app with a new one |
+| Canary | A small first share of traffic sent to the new version, to catch problems early |
+| Ingress or service mesh | Layers that route web traffic and can split it by percentage |
+
+**How it fits:** you declare probes and requests in the Deployment manifest. The scheduler uses requests to choose a node, the kubelet enforces limits and runs probes, and failing probes change who gets traffic.
+
+
 ## Liveness vs readiness
 
 - **Source:** [Kubernetes Liveness vs Readiness Probes, Done Right!](https://www.youtube.com/shorts/oM5-knpFPw4)

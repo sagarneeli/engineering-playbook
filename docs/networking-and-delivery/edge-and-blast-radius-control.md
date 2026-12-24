@@ -1,5 +1,22 @@
 # Edge and Blast-Radius Control
 
+## Before you start
+
+Basics: [networking](../foundations/networking.md).
+
+| Term | Plain meaning |
+|---|---|
+| DDoS | A flood of traffic from many machines |
+| Point of presence (PoP) | One of a provider's locations around the world |
+| Anycast | The same IP address announced from many places |
+| BGP | How networks tell each other what they can reach |
+| NIC | Network interface card |
+| XDP | Kernel code that handles a packet the moment it arrives |
+| conntrack and skb | Kernel bookkeeping for connections and packets, which costs memory |
+| L4 and L7 | Filtering by address and port, or by request content |
+| Challenge | A test that a real browser can pass |
+
+
 ## Anycast plus early kernel drop
 
 - **Source:** [How Cloudflare Stops a 31 Tbps DDoS Attack](https://www.youtube.com/shorts/9fArZYfJ0kA)

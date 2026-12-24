@@ -1,5 +1,29 @@
 # Identity, Storage and Network Plumbing
 
+## Before you start
+
+This page covers three unrelated-looking things that sit under every application: proving identity, where files live, and how private machines reach the internet.
+
+| Term | Plain meaning |
+|---|---|
+| Credential | Anything that proves who you are, such as a password or token |
+| Token | A string that proves identity and usually expires |
+| base64 | A way of writing bytes as text. Anyone can reverse it, so it is not encryption |
+| Kubernetes Secret | An object for holding sensitive values, stored base64 encoded |
+| ServiceAccount | The identity a pod has inside Kubernetes |
+| Vault | A separate server that stores secrets and hands them out to callers it can verify |
+| Role and policy | A named set of permissions, and the rules inside it |
+| Sidecar | A helper container in the same pod as your app |
+| Lease and TTL | How long a credential stays valid (time to live) |
+| Image, container, volume | Packaged files; a running instance; storage that outlives the container |
+| CI run | An automated build-and-test job |
+| Private and public IP | An address only valid inside your network, and one reachable on the internet |
+| NAT | Network address translation: a router swapping private addresses for its public one |
+| Port | A number identifying one conversation or program on a machine |
+
+See also [containers](../foundations/containers.md) and [networking](../foundations/networking.md).
+
+
 ## Vault with Kubernetes auth: workload identity instead of stored passwords
 
 - **Source:** [How does your Kubernetes cluster work with HashiCorp Vault?](https://www.youtube.com/shorts/H5NR9Ocqhvc)

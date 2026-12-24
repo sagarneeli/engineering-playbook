@@ -1,5 +1,24 @@
 # LLM Serving Performance
 
+## Before you start
+
+Basics: [language models](../foundations/language-models.md) and [Kubernetes from zero](../foundations/kubernetes.md).
+
+| Term | Plain meaning |
+|---|---|
+| Autoscaling | Adding and removing copies automatically |
+| Metric | A number measured over time |
+| Prometheus | A tool that collects metrics |
+| Queue depth | Requests waiting to be handled |
+| Draft model | A small model that guesses ahead for a large one |
+| Acceptance rate | Share of guesses the large model keeps |
+| Greedy decoding | Always taking the most likely token |
+| Forward pass | One full run of the data through the model |
+| Stateless | Remembers nothing between requests |
+| Prefix | The unchanged beginning of a prompt |
+| Cache hit | Finding saved work you can reuse |
+
+
 ## Autoscaling LLM servers on queue depth
 
 - **Source:** [Why Kubernetes Autoscaling Fails for LLMs](https://www.youtube.com/shorts/Oe4nU8wAoK8)

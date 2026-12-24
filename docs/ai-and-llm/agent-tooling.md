@@ -1,5 +1,24 @@
 # Agent Tooling
 
+## Before you start
+
+Basics: [language models](../foundations/language-models.md).
+
+A model only produces text. A **tool** is a function your program runs when the model asks for it, such as "open this page".
+
+| Term | Plain meaning |
+|---|---|
+| MCP | Model Context Protocol, an agreed format for offering tools |
+| MCP server | A program that offers tools |
+| MCP client | The part of your agent app that calls them |
+| stdio | A program's standard input and output: text piped in and out, no network |
+| HTTP | The request and response protocol of the web |
+| npx | A command that downloads and runs a JavaScript package |
+| Personal access token | A password-like string with limited permissions |
+| Scope | What a token is allowed to do |
+| Text snapshot | A written description of a web page's buttons and fields |
+
+
 ## Running MCP servers: local stdio vs remote HTTP
 
 - **Source:** [How Do You Actually Use an MCP Server?](https://www.youtube.com/shorts/9wseviktBwI)

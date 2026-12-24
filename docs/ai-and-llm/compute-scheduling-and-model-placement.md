@@ -1,5 +1,27 @@
 # Compute, Scheduling and Model Placement
 
+## Before you start
+
+Basics: [containers](../foundations/containers.md), [Kubernetes from zero](../foundations/kubernetes.md) and [language models](../foundations/language-models.md).
+
+This page moves from running containers to running a model on GPUs.
+
+| Term | Plain meaning |
+|---|---|
+| Docker Compose | A tool that starts several containers on one machine from one file |
+| Replica | One of several identical copies |
+| Reconciliation | Repeatedly fixing the difference between wanted and actual |
+| Layer | One stage of a model; data passes through them in order |
+| H100 | An NVIDIA data-centre GPU with 80 GB of memory |
+| NVLink | Direct high-speed wiring between GPUs |
+| All-reduce | Every GPU combining its partial result with the others' |
+| Activation | The numbers passed from one layer to the next |
+| Kernel (GPU) | A small function run by thousands of GPU threads; not the operating system kernel |
+| Driver | Software that lets the operating system use a device |
+| FP32, FP16, INT8 | Ways of storing a number in 32, 16 or 8 bits |
+| Calibration | Measuring the range of values before shrinking them |
+
+
 ## Docker Compose vs Kubernetes: single-host process graph vs. reconciliation loop
 
 - **Source:** [Docker Compose vs Kubernetes](https://www.youtube.com/shorts/-57bxT5-ho4)

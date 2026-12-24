@@ -1,5 +1,22 @@
 # Kubernetes Internals
 
+## Before you start
+
+Basics: [Kubernetes from zero](../foundations/kubernetes.md) and [containers](../foundations/containers.md).
+
+A **pod** is one or more containers that are scheduled together and share a network. "Share a network" is literal: they see the same IP address and can reach each other through `localhost`, the machine's name for itself.
+
+The kernel creates this sharing with a **network namespace**: a private set of network interfaces, addresses and ports. Something has to keep that namespace in existence even when your app container crashes. That job belongs to the **pause container**, a tiny process that only waits.
+
+| Term | Plain meaning |
+|---|---|
+| Container runtime | The software on a node that actually starts containers, such as containerd |
+| Sandbox | Here, the pod's shared environment, held open by the pause container |
+| Sidecar | A helper container beside your app, for logs or proxying |
+
+**Order of events:** the kubelet asks the runtime to create the sandbox, the pod gets its IP, then your containers start and join it.
+
+
 ## The pause container holds the pod sandbox
 
 - **Source:** [What Is the Pause Container in Kubernetes?](https://www.youtube.com/shorts/NXrrVb_tMaQ)

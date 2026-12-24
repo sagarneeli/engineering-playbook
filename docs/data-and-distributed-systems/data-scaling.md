@@ -1,5 +1,22 @@
 # Data Scaling
 
+## Before you start
+
+Basics: [databases](../foundations/databases.md).
+
+**Scaling** means handling more load. *Vertical* scaling is a bigger machine; *horizontal* is more machines, which is what this page is about.
+
+| Term | Plain meaning |
+|---|---|
+| Replica and primary | A copy that serves reads, and the one that takes writes |
+| Replication lag | How far a copy is behind |
+| Shard and shard key | A slice of the data, and the value that decides which slice |
+| Cross-shard query | One that must ask several shards |
+| Rebalancing | Moving data when shards are added |
+| Hot key | One value receiving far more traffic than others |
+| Salting | Adding a suffix so one key becomes several |
+
+
 ## Replication vs sharding
 
 - **Source:** [Sharding vs Replication: Know the Difference!](https://www.youtube.com/shorts/1_xLXicErn0)

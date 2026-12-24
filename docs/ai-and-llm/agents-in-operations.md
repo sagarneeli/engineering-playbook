@@ -1,5 +1,24 @@
 # Agents in Operations
 
+## Before you start
+
+Basics: [Kubernetes from zero](../foundations/kubernetes.md) and [language models](../foundations/language-models.md).
+
+**Operations** is keeping running software healthy. **On call** means being the person who is alerted when it breaks.
+
+| Term | Plain meaning |
+|---|---|
+| Operator or in-cluster agent | A program running inside the cluster that manages things in it |
+| Service and endpoints | A stable address, and the list of pods behind it |
+| Label and selector | A tag on a pod, and the query a Service uses to find pods by tag |
+| Patch | A small change to an existing object |
+| RBAC | Rules for which identity may do which action |
+| Human in the loop | A person must approve before anything changes |
+| Audit log | A record of who did what |
+
+**The chain to understand first:** traffic goes to a Service, the Service picks pods by label, and if no label matches there is nowhere to send requests.
+
+
 ## Kagent: an AI operator inside the cluster
 
 - **Source:** [How to Deploy an AI Agent in Kubernetes (Kagent)](https://www.youtube.com/shorts/CeOsIjO0gzk)

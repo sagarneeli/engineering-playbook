@@ -1,5 +1,23 @@
 # Data Layer
 
+## Before you start
+
+Basics: [databases](../foundations/databases.md).
+
+| Term | Plain meaning |
+|---|---|
+| Full scan | Reading every row to find matches |
+| Tree, node, leaf | A branching structure; each box is a node; bottom boxes are leaves |
+| Disk page | The fixed-size block a database reads at once, often 8 KB |
+| Range query | Asking for everything between two values |
+| Query plan | How the database intends to run your query, shown by `EXPLAIN` |
+| Hash function | Turns any input into a number that looks random but is repeatable |
+| Bit array | A long row of 0s and 1s |
+| False positive | "Maybe present" when it is not |
+| Point-in-time recovery | Restore a backup, then replay changes up to a chosen moment |
+| Foreign key | A column that must refer to a row in another table |
+
+
 ## B+ tree indexes
 
 - **Source:** [How Database Indexing Works (see also: B-Tree vs B+ Tree)](https://www.youtube.com/shorts/b3bBGEzi4lg)
